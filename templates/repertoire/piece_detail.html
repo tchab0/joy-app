@@ -11,15 +11,19 @@
 <div class="pl">
   {% include "planning/_module_nav.html" with active="repertoire" %}
   {% url 'repertoire:list' as rep_list_url %}
-  {% if selected_poste and selected_poste != 'all' %}
-  {% include "repertoire/_back.html" with href=rep_list_url|add:"?poste="|add:selected_poste aria="Retour au répertoire" %}
-  {% else %}
-  {% include "repertoire/_back.html" with href=rep_list_url aria="Retour au répertoire" %}
-  {% endif %}
 
   <header class="pl-head">
     <div class="pl-head__row">
-      <h1>{{ piece.title }}</h1>
+      <div class="rep-titleline">
+        {% if selected_poste and selected_poste != 'all' %}
+        {% include "repertoire/_back.html" with href=rep_list_url|add:"?poste="|add:selected_poste aria="Retour au répertoire" %}
+        {% else %}
+        {% include "repertoire/_back.html" with href=rep_list_url aria="Retour au répertoire" %}
+        {% endif %}
+        <div class="rep-titleline__main">
+          <h1>{{ piece.title }}</h1>
+        </div>
+      </div>
       {% if is_planning_staff %}
       <a class="pl-btn pl-btn--staff" href="{% url 'repertoire:staff_piece_edit' piece.slug %}" style="min-height:44px;display:inline-flex;align-items:center">Éditer</a>
       {% endif %}

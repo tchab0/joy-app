@@ -15,13 +15,17 @@
 <div class="pl pl--wide">
   {% include "planning/_module_nav.html" with active="setlists" %}
   {% url 'repertoire:staff_setlist_list' as back_href %}
-  {% include "repertoire/_back.html" with href=back_href staff=True aria="Retour aux setlists" %}
 
   <header class="pl-head">
-    <h1>{% if setlist %}{{ setlist.title }}{% else %}Nouvelle setlist{% endif %}</h1>
-    {% page_lead "repertoire.staff_setlist_form" class="page-lead--in-head" %}
-      Glissez les morceaux vers la setlist, puis réordonnez-les.
-    {% endpage_lead %}
+    <div class="rep-titleline">
+      {% include "repertoire/_back.html" with href=back_href staff=True aria="Retour aux setlists" %}
+      <div class="rep-titleline__main">
+        <h1>{% if setlist %}{{ setlist.title }}{% else %}Nouvelle setlist{% endif %}</h1>
+        {% page_lead "repertoire.staff_setlist_form" class="page-lead--in-head" %}
+          Glissez les morceaux vers la setlist, puis réordonnez-les.
+        {% endpage_lead %}
+      </div>
+    </div>
   </header>
 
   <form method="post" class="rep-setlist-form" x-data="setlistBuilder()">

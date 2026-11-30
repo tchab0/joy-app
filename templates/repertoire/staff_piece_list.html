@@ -12,15 +12,17 @@
 <div class="pl">
   {% include "planning/_module_nav.html" with active="atelier" %}
   {% url 'planning:dashboard' as back_href %}
-  {% include "repertoire/_back.html" with href=back_href staff=True aria="Retour au calendrier" %}
 
   <header class="pl-head" data-tour="staff-atelier">
     <div class="pl-head__row">
-      <div>
-        <h1>Atelier répertoire</h1>
-        {% page_lead "repertoire.staff_pieces" class="page-lead--in-head" %}
-          Créer les morceaux, découper les PDF et publier les parties par poste.
-        {% endpage_lead %}
+      <div class="rep-titleline">
+        {% include "repertoire/_back.html" with href=back_href staff=True aria="Retour au calendrier" %}
+        <div class="rep-titleline__main">
+          <h1>Atelier répertoire</h1>
+          {% page_lead "repertoire.staff_pieces" class="page-lead--in-head" %}
+            Créer les morceaux, découper les PDF et publier les parties par poste.
+          {% endpage_lead %}
+        </div>
       </div>
       <a class="pl-btn pl-btn--primary" href="{% url 'repertoire:staff_piece_create' %}">+ Nouveau</a>
     </div>

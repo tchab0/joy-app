@@ -16,13 +16,17 @@
 <div class="pl pl--wide" x-data="pdfSplitEditor()" x-cloak>
   {% include "planning/_module_nav.html" with active="atelier" %}
   {% url 'repertoire:staff_piece_edit' piece.slug as back_href %}
-  {% include "repertoire/_back.html" with href=back_href staff=True aria="Retour à la fiche atelier" %}
 
   <header class="pl-head">
-    <h1>Découpe PDF</h1>
-    {% page_lead "repertoire.staff_piece_split" class="page-lead--in-head" %}
-      {{ piece.title }} — assignez une plage contiguë de pages par poste, puis enregistrez.
-    {% endpage_lead %}
+    <div class="rep-titleline">
+      {% include "repertoire/_back.html" with href=back_href staff=True aria="Retour à la fiche atelier" %}
+      <div class="rep-titleline__main">
+        <h1>Découpe PDF</h1>
+        {% page_lead "repertoire.staff_piece_split" class="page-lead--in-head" %}
+          {{ piece.title }} — assignez une plage contiguë de pages par poste, puis enregistrez.
+        {% endpage_lead %}
+      </div>
+    </div>
   </header>
 
   {# Source : serveur d’abord, upload local en secours #}

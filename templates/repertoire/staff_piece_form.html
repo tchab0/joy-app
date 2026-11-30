@@ -15,7 +15,6 @@
 <div class="pl pl--wide">
   {% include "planning/_module_nav.html" with active="atelier" %}
   {% url 'repertoire:staff_list' as back_href %}
-  {% include "repertoire/_back.html" with href=back_href staff=True aria="Retour à l’atelier" %}
   {% if piece %}
   <div class="pl-nav-context pl-nav-context--staff">
     <a href="{% url 'repertoire:detail' piece.slug %}">Voir fiche</a>
@@ -23,10 +22,15 @@
   {% endif %}
 
   <header class="pl-head">
-    <h1>{% if piece %}{{ piece.title }}{% else %}Nouveau morceau{% endif %}</h1>
-    {% page_lead "repertoire.staff_piece_form" class="page-lead--in-head" %}
-      Glissez musiciens / postes vers l’ordre des solos.
-    {% endpage_lead %}
+    <div class="rep-titleline">
+      {% include "repertoire/_back.html" with href=back_href staff=True aria="Retour à l’atelier" %}
+      <div class="rep-titleline__main">
+        <h1>{% if piece %}{{ piece.title }}{% else %}Nouveau morceau{% endif %}</h1>
+        {% page_lead "repertoire.staff_piece_form" class="page-lead--in-head" %}
+          Glissez musiciens / postes vers l’ordre des solos.
+        {% endpage_lead %}
+      </div>
+    </div>
   </header>
 
   <form method="post" enctype="multipart/form-data" class="rep-setlist-form" x-data="soloBuilder()">

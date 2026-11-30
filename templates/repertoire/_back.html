@@ -1,10 +1,10 @@
 {# Retour : page précédente du site si on y est arrivé, sinon le lien parent (href). #}
-<p class="rep-back-row">
+<div class="rep-back-row">
   <a class="pl-btn rep-back{% if staff %} pl-btn--staff{% endif %}"
      href="{{ href }}"
      data-rep-back
      aria-label="{{ aria|default:'Retour' }}">← Retour</a>
-</p>
+</div>
 <script>
 (function () {
   var row = document.currentScript && document.currentScript.previousElementSibling;

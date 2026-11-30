@@ -5,10 +5,32 @@
     .pl:not(.pl--wide) { max-width: 50vw; }
   }
 
-  .rep-back-row { margin: 0 0 .85rem; }
+  /* Retour à gauche du titre, même ligne ; l’aide reste sous le titre. */
+  .rep-titleline {
+    display: flex;
+    align-items: flex-start;
+    gap: .65rem .75rem;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .rep-titleline__main { flex: 1 1 auto; min-width: 0; }
+  /* flex-basis 0 : le titre cède la place au bouton d’action, sans passer à la ligne. */
+  .pl-head__row > .rep-titleline { flex: 1 1 0; min-width: 0; }
+  .pl-head__row > .pl-btn {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .rep-back-row { margin: 0; flex: 0 0 auto; }
   .rep-back {
     display: inline-flex; align-items: center; justify-content: center;
-    min-height: 44px; text-decoration: none;
+    min-height: 44px; text-decoration: none; white-space: nowrap;
+  }
+  .rep-titleline h1 {
+    margin: 0;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
   }
 
   .rep-filter {
