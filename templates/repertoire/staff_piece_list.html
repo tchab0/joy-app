@@ -11,6 +11,8 @@
 {% block content %}
 <div class="pl">
   {% include "planning/_module_nav.html" with active="atelier" %}
+  {% url 'planning:dashboard' as back_href %}
+  {% include "repertoire/_back.html" with href=back_href staff=True aria="Retour au calendrier" %}
 
   <header class="pl-head" data-tour="staff-atelier">
     <div class="pl-head__row">

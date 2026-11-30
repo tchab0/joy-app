@@ -834,3 +834,71 @@ class PartDisplayOrderTests(TestCase):
                 PartPoste.BATTERIE,
             ],
         )
+
+
+class RepertoireBackButtonTests(TestCase):
+    def setUp(self):
+        self.musician = User.objects.create_user(
+            username="back-player", password="x", is_musician=True
+        )
+        self.staff = User.objects.create_user(
+            username="back-staff", password="x", is_staff=True
+        )
+        self.piece = Piece.objects.create(title="Back Beat", is_published=True)
+        self.setlist = Setlist.objects.create(title="Soirée retour")
+
+    def _assert_back(self, response, fallback):
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'data-rep-back')
+        self.assertContains(response, "← Retour")
+        self.assertContains(response, f'href="{fallback}"')
+
+    def test_musician_pages(self):
+        self.client.login(username="back-player", password="x")
+        self._assert_back(
+            self.client.get(reverse("repertoire:list")),
+            reverse("planning:dashboard"),
+        )
+        detail = reverse("repertoire:detail", args=[self.piece.slug])
+        self._assert_back(self.client.get(detail), reverse("repertoire:list"))
+        self._assert_back(
+            self.client.get(detail, {"poste": "basse"}),
+            reverse("repertoire:list") + "?poste=basse",
+        )
+
+    def test_staff_pages(self):
+        self.client.login(username="back-staff", password="x")
+        self._assert_back(
+            self.client.get(reverse("repertoire:staff_list")),
+            reverse("planning:dashboard"),
+        )
+        self._assert_back(
+            self.client.get(reverse("repertoire:staff_piece_create")),
+            reverse("repertoire:staff_list"),
+        )
+        self._assert_back(
+            self.client.get(
+                reverse("repertoire:staff_piece_edit", args=[self.piece.slug])
+            ),
+            reverse("repertoire:staff_list"),
+        )
+        self._assert_back(
+            self.client.get(
+                reverse("repertoire:staff_piece_decoupe", args=[self.piece.slug])
+            ),
+            reverse("repertoire:staff_piece_edit", args=[self.piece.slug]),
+        )
+        self._assert_back(
+            self.client.get(reverse("repertoire:staff_setlist_list")),
+            reverse("planning:dashboard"),
+        )
+        self._assert_back(
+            self.client.get(reverse("repertoire:staff_setlist_create")),
+            reverse("repertoire:staff_setlist_list"),
+        )
+        self._assert_back(
+            self.client.get(
+                reverse("repertoire:staff_setlist_edit", args=[self.setlist.pk])
+            ),
+            reverse("repertoire:staff_setlist_list"),
+        )

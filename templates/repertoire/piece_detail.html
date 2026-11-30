@@ -10,6 +10,12 @@
 {% block content %}
 <div class="pl">
   {% include "planning/_module_nav.html" with active="repertoire" %}
+  {% url 'repertoire:list' as rep_list_url %}
+  {% if selected_poste and selected_poste != 'all' %}
+  {% include "repertoire/_back.html" with href=rep_list_url|add:"?poste="|add:selected_poste aria="Retour au répertoire" %}
+  {% else %}
+  {% include "repertoire/_back.html" with href=rep_list_url aria="Retour au répertoire" %}
+  {% endif %}
 
   <header class="pl-head">
     <div class="pl-head__row">

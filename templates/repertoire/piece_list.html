@@ -11,6 +11,8 @@
 {% block content %}
 <div class="pl" x-data="repertoireListFilters('{{ search_q|escapejs }}')">
   {% include "planning/_module_nav.html" with active="repertoire" %}
+  {% url 'planning:dashboard' as back_href %}
+  {% include "repertoire/_back.html" with href=back_href aria="Retour au calendrier" %}
 
   <header class="pl-head">
     <h1>Répertoire</h1>

@@ -14,6 +14,8 @@
 
 <div class="pl pl--wide">
   {% include "planning/_module_nav.html" with active="atelier" %}
+  {% url 'repertoire:staff_list' as back_href %}
+  {% include "repertoire/_back.html" with href=back_href staff=True aria="Retour à l’atelier" %}
   {% if piece %}
   <div class="pl-nav-context pl-nav-context--staff">
     <a href="{% url 'repertoire:detail' piece.slug %}">Voir fiche</a>

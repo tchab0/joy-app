@@ -14,6 +14,8 @@
 
 <div class="pl pl--wide">
   {% include "planning/_module_nav.html" with active="setlists" %}
+  {% url 'repertoire:staff_setlist_list' as back_href %}
+  {% include "repertoire/_back.html" with href=back_href staff=True aria="Retour aux setlists" %}
 
   <header class="pl-head">
     <h1>{% if setlist %}{{ setlist.title }}{% else %}Nouvelle setlist{% endif %}</h1>
