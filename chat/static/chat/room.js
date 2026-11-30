@@ -3027,40 +3027,88 @@ function chatRoom(cfg) {
       const viewH = (vv && vv.height) ? vv.height : window.innerHeight;
       const viewBottom = viewTop + viewH;
       let reservedTop = viewTop;
-      /* Clavier ouvert : tout le viewport visuel est pour la saisie. */
+      /* Clavier ouvert : tout le viewport visuel est pour la saisie.
+         Sinon on réserve la barre du salon seulement si elle laisse
+         vraiment de la place — un rect trop bas figeait le champ à une ligne. */
       if (!this.keyboardOpen) {
         const room = this.$el;
         const bar = room && room.querySelector('.chat-room__bar');
         if (bar && bar.offsetParent !== null) {
-          reservedTop = Math.max(reservedTop, bar.getBoundingClientRect().bottom);
-        } else if (room) {
-          reservedTop = Math.max(reservedTop, room.getBoundingClientRect().top);
+          const barBottom = bar.getBoundingClientRect().bottom;
+          if (barBottom > viewTop + 8 && barBottom < viewBottom - 180) {
+            reservedTop = Math.max(reservedTop, barBottom);
+          }
         }
       }
       const chrome = this._composerChromeHeight(el);
       const available = viewBottom - reservedTop - chrome - 8;
       return Math.max(44, Math.floor(available));
     },
+    _ensureEditorMirror() {
+      if (this._editorMirror && this._editorMirror.isConnected) return this._editorMirror;
+      const mirror = document.createElement('div');
+      mirror.className = 'chat-composer__editor chat-composer__editor--mirror';
+      mirror.setAttribute('aria-hidden', 'true');
+      mirror.style.position = 'fixed';
+      mirror.style.left = '-10000px';
+      mirror.style.top = '0';
+      mirror.style.visibility = 'hidden';
+      mirror.style.pointerEvents = 'none';
+      mirror.style.height = 'auto';
+      mirror.style.minHeight = '0';
+      mirror.style.maxHeight = 'none';
+      mirror.style.overflow = 'visible';
+      document.body.appendChild(mirror);
+      this._editorMirror = mirror;
+      return mirror;
+    },
+    _editorContentHeight(el) {
+      /* Le scrollHeight d’un contenteditable trop court renvoie la boîte,
+         pas le texte : la dernière ligne reste visible et le début est coupé.
+         Un miroir en height:auto mesure tout le HTML à la même largeur. */
+      const mirror = this._ensureEditorMirror();
+      const width = el.getBoundingClientRect().width;
+      if (width > 0) mirror.style.width = width + 'px';
+      const html = el.innerHTML || '';
+      const empty = !html.replace(/<br\s*\/?>/gi, '').replace(/&nbsp;/gi, '').replace(/\u200B/g, '').trim();
+      mirror.innerHTML = empty ? '<br>' : html;
+      return Math.ceil(mirror.getBoundingClientRect().height);
+    },
     autoGrow() {
       const el = this.$refs.input;
       if (!el) return;
-      const cs = getComputedStyle(el);
-      const borderY = (parseFloat(cs.borderTopWidth) || 0)
-        + (parseFloat(cs.borderBottomWidth) || 0);
-      /* Contenteditable + overflow:auto : height:auto / scrollHeight
-         renvoie souvent la boîte actuelle, pas le texte. On collapse. */
-      el.style.maxHeight = 'none';
-      el.style.minHeight = '0';
-      el.style.overflowY = 'hidden';
-      el.style.height = '0px';
-      void el.offsetHeight;
-      const contentH = el.scrollHeight + borderY;
-      el.style.minHeight = '';
       const cap = this.editorHeightCap(el);
-      const next = Math.max(44, Math.min(contentH, cap));
+      let contentH = this._editorContentHeight(el);
+      if (!contentH) {
+        el.style.maxHeight = 'none';
+        el.style.height = 'auto';
+        el.style.overflowY = 'hidden';
+        void el.offsetHeight;
+        contentH = Math.ceil(el.getBoundingClientRect().height);
+      }
+      let overflows = contentH > cap + 1;
+      let next = Math.max(44, Math.min(contentH, cap));
       el.style.maxHeight = cap + 'px';
       el.style.height = next + 'px';
-      el.style.overflowY = contentH > cap + 1 ? 'auto' : 'hidden';
+      el.style.overflowY = overflows ? 'auto' : 'hidden';
+      /* Le miroir peut sous-estimer d’un retour contenteditable : on rattrape
+         si le champ déborde encore et que l’écran a la place. */
+      if (!overflows && el.scrollHeight > el.clientHeight + 2) {
+        const cs = getComputedStyle(el);
+        const borderY = (parseFloat(cs.borderTopWidth) || 0)
+          + (parseFloat(cs.borderBottomWidth) || 0);
+        const fitted = Math.ceil(el.scrollHeight + borderY);
+        if (fitted <= cap) {
+          next = fitted;
+          el.style.height = next + 'px';
+        } else {
+          overflows = true;
+          el.style.height = cap + 'px';
+          el.style.overflowY = 'auto';
+        }
+      }
+      /* Tout le texte tient : ne pas garder le scroll qui masquait le début. */
+      if (!overflows) el.scrollTop = 0;
       this.measureComposer();
     },
     formatFileSize(bytes) {

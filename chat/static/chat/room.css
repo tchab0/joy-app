@@ -1249,8 +1249,8 @@
     width: 100%;
     min-height: 44px;
     height: auto;
-    /* Fallback si le JS n’a pas encore posé le cap. Le JS collapse
-       la boîte pour mesurer le texte, puis pose height + max-height. */
+    /* Fallback si le JS n’a pas encore posé le cap. Le JS mesure
+       le texte sur un miroir, puis pose height + max-height. */
     max-height: min(70dvh, calc(100svh - var(--keyboard-inset, 0px) - 7rem));
     resize: none;
     border: 1px solid var(--border);
@@ -1269,13 +1269,25 @@
     max-height: calc(100svh - var(--keyboard-inset, 0px) - 2.5rem);
   }
   .chat-composer__editor {
-    overflow-y: auto;
+    overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
     word-break: break-word;
     white-space: pre-wrap;
     outline: none;
     -webkit-user-select: text;
     user-select: text;
+  }
+  /* Mesure hors écran : même typo que le champ, hauteur = tout le texte. */
+  .chat-composer__editor--mirror {
+    position: fixed;
+    left: -10000px;
+    top: 0;
+    visibility: hidden;
+    pointer-events: none;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
   }
   .chat-composer__editor:focus {
     border-color: var(--accent);
