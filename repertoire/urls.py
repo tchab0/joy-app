@@ -14,6 +14,11 @@ urlpatterns = [
     ),
     path("partition/<int:pk>/", views.PartDownloadView.as_view(), name="part_pdf"),
     path(
+        "setlist/<int:pk>/pdf/",
+        views.SetlistPostePdfView.as_view(),
+        name="setlist_poste_pdf",
+    ),
+    path(
         "morceau/<slug:slug>/audio/",
         views.PieceAudioDownloadView.as_view(),
         name="piece_audio",

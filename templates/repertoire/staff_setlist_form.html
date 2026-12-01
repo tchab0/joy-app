@@ -145,6 +145,10 @@
     </div>
   </form>
 
+  {% if setlist and booklet_postes %}
+  {% include "repertoire/_setlist_booklet_form.html" with poste_choices=booklet_postes field_id="booklet-poste" hint="Un seul fichier, dans l’ordre de la setlist, à envoyer à un remplaçant. Les morceaux non publiés sont inclus. La première page indique les partitions manquantes." %}
+  {% endif %}
+
   {% if setlist and duplicate_form %}
   <section class="rep-block" style="margin-top:2rem">
     <h3>Dupliquer</h3>

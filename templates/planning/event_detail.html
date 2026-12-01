@@ -187,6 +187,9 @@
       <li class="pl-empty">Setlist vide.</li>
       {% endfor %}
     </ol>
+    {% if booklet_postes %}
+    {% include "repertoire/_setlist_booklet_form.html" with poste_choices=booklet_postes selected_poste=booklet_poste field_id="booklet-poste-event" hint="Toutes les partitions de ce poste, dans l’ordre de la setlist." %}
+    {% endif %}
     {% if is_planning_staff %}
     <p class="pl-staff" style="margin-top:.65rem">
       <a class="pl-btn pl-btn--staff" href="{% url 'repertoire:staff_setlist_edit' setlist.pk %}" style="min-height:44px">Modifier la setlist</a>

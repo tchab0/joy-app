@@ -1,0 +1,16 @@
+<section class="rep-booklet" aria-label="Livret PDF d’un poste">
+  <p class="rep-booklet__title">Livret PDF d’un poste</p>
+  {% if hint %}<p class="rep-muted">{{ hint }}</p>{% endif %}
+  <form method="get" action="{% url 'repertoire:setlist_poste_pdf' setlist.pk %}">
+    <div class="rep-booklet__row">
+      <label class="rep-sr-only" for="{{ field_id }}">Poste</label>
+      <select id="{{ field_id }}" name="poste" required>
+        <option value=""{% if not selected_poste %} selected{% endif %}>Choisir un poste…</option>
+        {% for value, label in poste_choices %}
+        <option value="{{ value }}"{% if selected_poste == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="pl-btn pl-btn--primary">Télécharger le PDF</button>
+    </div>
+  </form>
+</section>

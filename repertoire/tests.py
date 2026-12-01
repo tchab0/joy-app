@@ -13,6 +13,7 @@ from PIL import Image
 from chat.models import ChatMessage, ChatRoom
 from chat.services import ensure_piece_room, notify_piece_chorus_update
 from planning.models import MusicianProfile
+from repertoire.booklet import booklet_download_filename
 from repertoire.chorus import (
     format_chorus_order,
     parse_chorus_order,
@@ -902,3 +903,188 @@ class RepertoireBackButtonTests(TestCase):
             ),
             reverse("repertoire:staff_setlist_list"),
         )
+
+
+def _chart_upload(name: str, pages: int = 1) -> SimpleUploadedFile:
+    with tempfile.TemporaryDirectory() as tmp:
+        img = Path(tmp) / "page.png"
+        img.write_bytes(_tiny_png_bytes())
+        data = images_to_pdf_bytes([img] * pages)
+    return SimpleUploadedFile(name, data, content_type="application/pdf")
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class SetlistBookletTests(TestCase):
+    def setUp(self):
+        self.musician = User.objects.create_user(
+            username="sub-player", password="x", is_musician=True
+        )
+        self.staff = User.objects.create_user(
+            username="booklet-staff", password="x", is_staff=True
+        )
+        self.first = Piece.objects.create(title="Blue Bossa", is_published=True)
+        self.missing = Piece.objects.create(title="Café", is_published=True)
+        self.second = Piece.objects.create(title="Take Five", is_published=True)
+        self.secret = Piece.objects.create(title="Secret Tune", is_published=False)
+        Part.objects.create(
+            piece=self.first,
+            poste=PartPoste.TROMPETTE_4,
+            file=_chart_upload("tp4-bossa.pdf", pages=1),
+        )
+        Part.objects.create(
+            piece=self.second,
+            poste=PartPoste.TROMPETTE_4,
+            file=_chart_upload("tp4-five.pdf", pages=2),
+        )
+        Part.objects.create(
+            piece=self.secret,
+            poste=PartPoste.TROMPETTE_4,
+            file=_chart_upload("tp4-secret.pdf", pages=1),
+        )
+        Part.objects.create(
+            piece=self.second,
+            poste=PartPoste.BASSE,
+            file=_chart_upload("basse-five.pdf", pages=1),
+        )
+        self.setlist = Setlist.objects.create(title="Bal du 5 décembre")
+        SetlistItem.objects.create(setlist=self.setlist, piece=self.first, position=1)
+        SetlistItem.objects.create(setlist=self.setlist, piece=self.missing, position=2)
+        SetlistItem.objects.create(setlist=self.setlist, piece=self.second, position=3)
+        SetlistItem.objects.create(setlist=self.setlist, piece=self.secret, position=4)
+        self.url = reverse("repertoire:setlist_poste_pdf", args=[self.setlist.pk])
+
+    def _pdf_bytes(self, response) -> bytes:
+        if response.streaming:
+            return b"".join(response.streaming_content)
+        return response.content
+
+    def _cover_text(self, data: bytes) -> str:
+        import fitz
+
+        doc = fitz.open(stream=data, filetype="pdf")
+        try:
+            return "\n".join(page.get_text() for page in doc)
+        finally:
+            doc.close()
+
+    def test_filename(self):
+        self.assertEqual(
+            booklet_download_filename(self.setlist, PartPoste.TROMPETTE_4),
+            "bal-du-5-decembre-trompette_4.pdf",
+        )
+
+    def test_musician_booklet_skips_unpublished_and_missing(self):
+        import pikepdf
+
+        self.client.login(username="sub-player", password="x")
+        response = self.client.get(self.url, {"poste": "trompette_4"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/octet-stream")
+        self.assertIn("attachment", response["Content-Disposition"])
+        self.assertIn(
+            "bal-du-5-decembre-trompette_4.pdf",
+            response["Content-Disposition"],
+        )
+        data = self._pdf_bytes(response)
+        self.assertTrue(data.startswith(b"%PDF"))
+        text = self._cover_text(data)
+        self.assertLess(text.find("Blue Bossa"), text.find("Café"))
+        self.assertLess(text.find("Café"), text.find("Take Five"))
+        self.assertIn("partition manquante", text)
+        self.assertIn("4e trompette", text)
+        self.assertNotIn("Secret Tune", text)
+        with pikepdf.open(io.BytesIO(data)) as pdf:
+            self.assertEqual(len(pdf.pages), 4)  # garde + 1 + 2
+            with pdf.open_outline() as outline:
+                titles = [item.title for item in outline.root]
+        self.assertEqual(titles, ["1. Blue Bossa", "3. Take Five"])
+
+    def test_staff_booklet_includes_unpublished(self):
+        import pikepdf
+
+        self.client.login(username="booklet-staff", password="x")
+        response = self.client.get(self.url, {"poste": PartPoste.TROMPETTE_4})
+        data = self._pdf_bytes(response)
+        self.assertIn("Secret Tune", self._cover_text(data))
+        with pikepdf.open(io.BytesIO(data)) as pdf:
+            self.assertEqual(len(pdf.pages), 5)
+
+        published = self.client.get(
+            self.url, {"poste": "trompette_4", "published": "1"}
+        )
+        published_data = self._pdf_bytes(published)
+        with pikepdf.open(io.BytesIO(published_data)) as pdf:
+            self.assertEqual(len(pdf.pages), 4)
+        self.assertNotIn("Secret Tune", self._cover_text(published_data))
+
+    def test_unreadable_chart_is_listed_not_merged(self):
+        import pikepdf
+
+        broken = Piece.objects.create(title="Broken Chart", is_published=True)
+        Part.objects.create(
+            piece=broken,
+            poste=PartPoste.TROMPETTE_4,
+            file=SimpleUploadedFile("bad.pdf", b"%PDF-1.4\n%", content_type="application/pdf"),
+        )
+        SetlistItem.objects.create(setlist=self.setlist, piece=broken, position=5)
+        self.client.login(username="sub-player", password="x")
+        response = self.client.get(self.url, {"poste": "trompette_4"})
+        data = self._pdf_bytes(response)
+        self.assertIn("fichier illisible", self._cover_text(data))
+        with pikepdf.open(io.BytesIO(data)) as pdf:
+            self.assertEqual(len(pdf.pages), 4)
+
+    def test_empty_poste_redirects_with_message(self):
+        self.client.login(username="sub-player", password="x")
+        response = self.client.get(self.url, {"poste": "piano"})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("repertoire:list"), response["Location"])
+        self.assertIn("poste=piano", response["Location"])
+        followed = self.client.get(self.url, {"poste": "piano"}, follow=True)
+        self.assertContains(followed, "Aucune partition Piano")
+
+        self.client.login(username="booklet-staff", password="x")
+        staff_response = self.client.get(self.url, {"poste": "piano"})
+        self.assertEqual(staff_response.status_code, 302)
+        self.assertIn(
+            reverse("repertoire:staff_setlist_edit", args=[self.setlist.pk]),
+            staff_response["Location"],
+        )
+
+    def test_unknown_poste_and_anonymous(self):
+        self.client.login(username="sub-player", password="x")
+        self.assertEqual(self.client.get(self.url, {"poste": "nope"}).status_code, 404)
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.client.logout()
+        self.assertEqual(self.client.get(self.url, {"poste": "trompette_4"}).status_code, 302)
+
+    def test_list_shows_download_when_setlist_and_poste(self):
+        self.client.login(username="sub-player", password="x")
+        response = self.client.get(
+            reverse("repertoire:list"),
+            {"poste": "trompette_4", "setlist": self.setlist.pk},
+        )
+        self.assertContains(response, "PDF 4e trompette")
+        self.assertContains(response, "Café")
+        self.assertContains(
+            response,
+            f"{self.url}?poste=trompette_4&amp;published=1",
+        )
+        self.assertNotContains(response, "Secret Tune")
+        all_postes = self.client.get(
+            reverse("repertoire:list"),
+            {"poste": "all", "setlist": self.setlist.pk},
+        )
+        self.assertNotContains(all_postes, "Télécharger le PDF")
+
+    def test_staff_setlist_form_offers_booklet(self):
+        self.client.login(username="booklet-staff", password="x")
+        create = self.client.get(reverse("repertoire:staff_setlist_create"))
+        self.assertNotContains(create, "Livret PDF")
+        edit = self.client.get(
+            reverse("repertoire:staff_setlist_edit", args=[self.setlist.pk])
+        )
+        self.assertContains(edit, "Livret PDF")
+        self.assertContains(edit, 'id="booklet-poste"')
+        self.assertContains(edit, "4e trompette")
+        self.assertContains(edit, self.url)

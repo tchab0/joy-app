@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import io
 import tempfile
 from pathlib import Path
+from urllib.parse import urlencode
 
 from django.core.exceptions import ObjectDoesNotExist
 from django.contrib import messages
@@ -10,6 +12,7 @@ from django.db import transaction
 from django.db.models import Case, IntegerField, When
 from django.http import FileResponse, Http404, HttpRequest
 from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
 from django.views import View
@@ -22,6 +25,11 @@ from chat.services import (
 )
 from planning.models import MusicianProfile
 from planning.views import PlanningStaffRequiredMixin
+from repertoire.booklet import (
+    booklet_download_filename,
+    booklet_preview,
+    prepare_setlist_booklet,
+)
 from repertoire.chorus import solo_builder_context
 from repertoire.forms import (
     ImagesToPartForm,
@@ -159,6 +167,16 @@ class PieceListView(MusicianRequiredMixin, ListView):
         ctx["search_q"] = getattr(self, "_search_q", "") or ""
         ctx["selected_setlist"] = getattr(self, "_setlist_id", None)
         ctx["setlist_choices"] = _setlist_filter_choices()
+        ctx["booklet"] = None
+        setlist_id = getattr(self, "_setlist_id", None)
+        if setlist_id and poste and poste != "all":
+            setlist = (
+                Setlist.objects.select_related("event").filter(pk=setlist_id).first()
+            )
+            if setlist is not None:
+                ctx["booklet"] = booklet_preview(
+                    setlist, poste, published_only=True
+                )
         # Annotate matching part for current filter
         parts_by_piece = {}
         if poste and poste != "all":
@@ -239,6 +257,60 @@ class PartDownloadView(MusicianRequiredMixin, View):
         if inline:
             # Autorise l’embed dans une modale same-origin (prod = DENY par défaut).
             response["X-Frame-Options"] = "SAMEORIGIN"
+        return response
+
+
+def _booklet_empty_redirect(setlist: Setlist, poste: str, *, published_only: bool):
+    if not published_only:
+        return redirect("repertoire:staff_setlist_edit", pk=setlist.pk)
+    query = urlencode({"poste": poste, "setlist": setlist.pk})
+    return redirect(f"{reverse('repertoire:list')}?{query}")
+
+
+class SetlistPostePdfView(MusicianRequiredMixin, View):
+    """Un seul PDF : les partitions d’un poste, dans l’ordre de la setlist."""
+
+    def get(self, request, pk: int):
+        setlist = get_object_or_404(Setlist.objects.select_related("event"), pk=pk)
+        poste = (request.GET.get("poste") or "").strip()
+        if poste not in PartPoste.values:
+            raise Http404
+        is_staff = request.user.is_staff or request.user.is_superuser
+        # Le répertoire musicien ne montre que les morceaux publiés : le lien
+        # passe published=1 pour que le PDF corresponde à la liste.
+        published_only = (not is_staff) or request.GET.get("published") == "1"
+        booklet = prepare_setlist_booklet(
+            setlist, poste, published_only=published_only
+        )
+        if not booklet.data:
+            label = dict(PartPoste.choices).get(poste, poste)
+            if booklet.unreadable and booklet.missing == booklet.unreadable:
+                messages.error(
+                    request,
+                    f"Les partitions {label} de « {setlist.title} » ne peuvent pas être lues.",
+                )
+            else:
+                messages.error(
+                    request,
+                    f"Aucune partition {label} dans « {setlist.title} ».",
+                )
+            return _booklet_empty_redirect(
+                setlist, poste, published_only=published_only
+            )
+        from stats.tracking import record_usage
+
+        record_usage(
+            name="repertoire.pdf_booklet",
+            user=request.user,
+            path=request.path,
+        )
+        response = FileResponse(
+            io.BytesIO(booklet.data),
+            as_attachment=True,
+            filename=booklet_download_filename(setlist, poste),
+            content_type="application/octet-stream",
+        )
+        response["X-Content-Type-Options"] = "nosniff"
         return response
 
 
@@ -632,6 +704,7 @@ class StaffSetlistEditView(PlanningStaffRequiredMixin, View):
                 initial={"title": f"{setlist.title} (copie)"}
             ),
             "is_planning_staff": True,
+            "booklet_postes": list(PartPoste.choices),
             **_setlist_builder_context(setlist),
         }
         if piece_ids is not None:

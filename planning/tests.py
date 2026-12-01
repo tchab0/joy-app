@@ -3010,6 +3010,8 @@ class MaybeRemindTests(PlanningBaseTestCase):
         self.assertNotContains(r, 'name="poste_remp"')
         self.assertNotContains(r, "note-interne-setlist-xyz")
         self.assertNotContains(r, "part_pdf")
+        self.assertContains(r, "Livret PDF")
+        self.assertContains(r, reverse("repertoire:setlist_poste_pdf", args=[sl.pk]))
 
 
 class ActionNotifyVisibilityTests(PlanningBaseTestCase):

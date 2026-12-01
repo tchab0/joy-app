@@ -45,7 +45,7 @@
     font-size: .75rem; font-weight: 600; letter-spacing: .04em;
     text-transform: uppercase; color: var(--muted);
   }
-  .pl-input, .rep-filter select {
+  .pl-input, .rep-filter select, .rep-booklet select {
     font: inherit; font-size: .9rem; color: var(--text);
     padding: .55rem .75rem; border: 1px solid var(--border);
     border-radius: var(--r); background: var(--surface);
@@ -58,6 +58,25 @@
     }
     .rep-filter__field { flex: 1 1 11rem; max-width: 16rem; }
     .rep-filter__field--grow { flex: 1 1 14rem; max-width: 22rem; }
+  }
+  .rep-booklet {
+    display: flex; flex-direction: column; align-items: flex-start; gap: .45rem;
+    margin: 1rem 0;
+    padding: .9rem 1rem;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r);
+  }
+  .rep-booklet__title {
+    margin: 0; font-family: var(--font-d); font-size: 1.05rem; color: var(--text);
+  }
+  .rep-booklet .rep-muted { margin: 0; }
+  .rep-booklet form { width: 100%; margin: 0; }
+  .rep-booklet__row {
+    display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; width: 100%;
+  }
+  .rep-booklet select { flex: 1 1 12rem; width: auto; min-width: 0; max-width: 22rem; }
+  .rep-booklet .pl-btn {
+    min-height: 44px; display: inline-flex; align-items: center;
   }
   .rep-block {
     background: var(--surface); border: 1px solid var(--border);

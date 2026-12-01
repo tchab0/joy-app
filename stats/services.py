@@ -26,6 +26,7 @@ FEATURE_LABELS = {
     "repertoire.view": "Répertoire",
     "repertoire.staff": "Atelier répertoire",
     "repertoire.pdf": "Téléchargements PDF",
+    "repertoire.pdf_booklet": "Livrets PDF de setlist",
     "repertoire.audio": "Écoutes audio",
     "compte.view": "Compte",
     "feedback.view": "Feedback",

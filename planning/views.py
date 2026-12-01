@@ -1069,6 +1069,14 @@ class EventDetailView(MusicianRequiredMixin, TemplateView):
                 and event.proposed_by_id == user.pk
             )
         )
+        booklet_postes = None
+        booklet_poste = ""
+        if setlist is not None:
+            from repertoire.models import PartPoste
+            from repertoire.views import _user_default_poste
+
+            booklet_postes = list(PartPoste.choices)
+            booklet_poste = _user_default_poste(user)
 
         context.update(
             {
@@ -1092,6 +1100,8 @@ class EventDetailView(MusicianRequiredMixin, TemplateView):
                 "is_planning_staff": is_staff,
                 "setlist": setlist,
                 "setlist_items": setlist_items,
+                "booklet_postes": booklet_postes,
+                "booklet_poste": booklet_poste,
                 "attachable_setlists": attachable_setlists,
                 "roadmap": roadmap,
             }
