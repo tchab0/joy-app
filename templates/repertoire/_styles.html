@@ -33,19 +33,36 @@
     align-items: center;
   }
 
-  .rep-list-grid {
-    display: flex; flex-direction: column; gap: .65rem;
-    margin: 0;
-  }
-  .rep-list-grid__back { justify-self: start; }
-  .rep-list-grid__title {
-    margin: 0;
-    min-height: 44px;
+  .rep-list-head { margin: 0; }
+  .rep-list-head__top {
     display: flex;
-    align-items: center;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: .75rem 1.25rem;
+    margin-bottom: .85rem;
   }
-  .pl-head h1.rep-list-grid__title { margin: 0; }
-  .rep-list-grid__download-btn {
+  .rep-list-head__top .rep-titleline { flex: 1 1 auto; }
+  .rep-list-head__search {
+    flex: 1 1 14rem;
+    max-width: 22rem;
+    margin-left: auto;
+  }
+  .rep-list-head__filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: .65rem .75rem;
+  }
+  .rep-list-head__filters .rep-filter__field {
+    flex: 1 1 11rem;
+    max-width: 16rem;
+  }
+  .rep-list-head__download {
+    flex: 1 1 14rem;
+    max-width: 22rem;
+    margin-left: auto;
+  }
+  .rep-list-head__download-btn {
     box-sizing: border-box;
     width: 100%;
     min-height: 44px;
@@ -53,22 +70,25 @@
     align-items: center;
     justify-content: center;
     text-align: center;
-    line-height: 1.15;
+    text-decoration: none;
+    color: var(--text);
+    line-height: 1.2;
     white-space: normal;
-    padding: .4rem .7rem;
+    padding: .45rem .85rem;
   }
-  .rep-list-grid__download-btn.is-disabled {
+  .rep-list-head__download-btn:hover {
+    text-decoration: none;
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .rep-list-head__download-btn.is-disabled {
     opacity: .45;
     pointer-events: none;
   }
-  .rep-list-grid .rep-filter__field { max-width: none; width: 100%; }
-  @media (min-width: 720px) {
-    .rep-list-grid {
-      display: grid;
-      grid-template-columns: minmax(11rem, 1fr) minmax(11rem, 1fr) minmax(14rem, 1.4fr);
-      gap: .65rem .75rem;
-      align-items: end;
-    }
+  @media (max-width: 719px) {
+    .rep-list-head__search,
+    .rep-list-head__filters .rep-filter__field,
+    .rep-list-head__download { max-width: none; width: 100%; margin-left: 0; }
   }
   .rep-filter {
     display: flex; flex-direction: column; gap: .65rem;
@@ -95,6 +115,7 @@
     }
     .rep-filter__field { flex: 1 1 11rem; max-width: 16rem; }
     .rep-filter__field--grow { flex: 1 1 14rem; max-width: 22rem; }
+    .rep-list-head__search { flex: 1 1 14rem; max-width: 22rem; }
   }
   .rep-booklet {
     display: flex; flex-direction: column; align-items: flex-start; gap: .45rem;
