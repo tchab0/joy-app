@@ -28,6 +28,8 @@ from planning.views import PlanningStaffRequiredMixin
 from repertoire.booklet import (
     booklet_download_filename,
     booklet_preview,
+    poste_booklet_filename,
+    prepare_poste_booklet,
     prepare_setlist_booklet,
 )
 from repertoire.chorus import solo_builder_context
@@ -167,16 +169,9 @@ class PieceListView(MusicianRequiredMixin, ListView):
         ctx["search_q"] = getattr(self, "_search_q", "") or ""
         ctx["selected_setlist"] = getattr(self, "_setlist_id", None)
         ctx["setlist_choices"] = _setlist_filter_choices()
-        ctx["booklet"] = None
-        setlist_id = getattr(self, "_setlist_id", None)
-        if setlist_id and poste and poste != "all":
-            setlist = (
-                Setlist.objects.select_related("event").filter(pk=setlist_id).first()
-            )
-            if setlist is not None:
-                ctx["booklet"] = booklet_preview(
-                    setlist, poste, published_only=True
-                )
+        ctx["booklet_action"] = _booklet_list_action(
+            poste, getattr(self, "_setlist_id", None)
+        )
         # Annotate matching part for current filter
         parts_by_piece = {}
         if poste and poste != "all":
@@ -260,6 +255,69 @@ class PartDownloadView(MusicianRequiredMixin, View):
         return response
 
 
+def _booklet_list_action(poste: str, setlist_id: int | None) -> dict:
+    """Lien du bouton « toutes les partitions du poste » sur la liste."""
+    action = {
+        "url": "",
+        "title": "Choisissez un poste.",
+    }
+    if not poste or poste == "all" or poste not in PartPoste.values:
+        return action
+    labels = dict(PartPoste.choices)
+    poste_label = labels.get(poste, poste)
+    if setlist_id:
+        setlist = Setlist.objects.select_related("event").filter(pk=setlist_id).first()
+        if setlist is None:
+            return action
+        preview = booklet_preview(setlist, poste, published_only=True)
+        ready = preview["ready"] if preview else 0
+        missing = preview["missing"] if preview else []
+        if not ready:
+            action["title"] = f"Aucune partition {poste_label} dans « {setlist.title} »."
+            return action
+        url = reverse("repertoire:setlist_poste_pdf", args=[setlist.pk])
+        action["url"] = f"{url}?{urlencode({'poste': poste, 'published': '1'})}"
+        word = "partition" if ready == 1 else "partitions"
+        title = f"{ready} {word} · {setlist.title}"
+        if missing:
+            title += " · sans fichier : " + ", ".join(missing)
+        action["title"] = title
+        return action
+    ready = (
+        Part.objects.filter(poste=poste, piece__is_published=True)
+        .exclude(file="")
+        .count()
+    )
+    if not ready:
+        action["title"] = f"Aucune partition {poste_label}."
+        return action
+    url = reverse("repertoire:poste_pdf", args=[poste])
+    action["url"] = f"{url}?published=1"
+    word = "partition" if ready == 1 else "partitions"
+    action["title"] = f"{ready} {word} du répertoire."
+    return action
+
+
+def _booklet_download_response(request, booklet, *, filename: str):
+    if not booklet.data:
+        return None
+    from stats.tracking import record_usage
+
+    record_usage(
+        name="repertoire.pdf_booklet",
+        user=request.user,
+        path=request.path,
+    )
+    response = FileResponse(
+        io.BytesIO(booklet.data),
+        as_attachment=True,
+        filename=filename,
+        content_type="application/octet-stream",
+    )
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 def _booklet_empty_redirect(setlist: Setlist, poste: str, *, published_only: bool):
     if not published_only:
         return redirect("repertoire:staff_setlist_edit", pk=setlist.pk)
@@ -282,36 +340,48 @@ class SetlistPostePdfView(MusicianRequiredMixin, View):
         booklet = prepare_setlist_booklet(
             setlist, poste, published_only=published_only
         )
-        if not booklet.data:
-            label = dict(PartPoste.choices).get(poste, poste)
-            if booklet.unreadable and booklet.missing == booklet.unreadable:
-                messages.error(
-                    request,
-                    f"Les partitions {label} de « {setlist.title} » ne peuvent pas être lues.",
-                )
-            else:
-                messages.error(
-                    request,
-                    f"Aucune partition {label} dans « {setlist.title} ».",
-                )
-            return _booklet_empty_redirect(
-                setlist, poste, published_only=published_only
-            )
-        from stats.tracking import record_usage
-
-        record_usage(
-            name="repertoire.pdf_booklet",
-            user=request.user,
-            path=request.path,
-        )
-        response = FileResponse(
-            io.BytesIO(booklet.data),
-            as_attachment=True,
+        response = _booklet_download_response(
+            request,
+            booklet,
             filename=booklet_download_filename(setlist, poste),
-            content_type="application/octet-stream",
         )
-        response["X-Content-Type-Options"] = "nosniff"
-        return response
+        if response is not None:
+            return response
+        label = dict(PartPoste.choices).get(poste, poste)
+        if booklet.unreadable and booklet.missing == booklet.unreadable:
+            messages.error(
+                request,
+                f"Les partitions {label} de « {setlist.title} » ne peuvent pas être lues.",
+            )
+        else:
+            messages.error(
+                request,
+                f"Aucune partition {label} dans « {setlist.title} ».",
+            )
+        return _booklet_empty_redirect(
+            setlist, poste, published_only=published_only
+        )
+
+
+class PostePdfView(MusicianRequiredMixin, View):
+    """Un seul PDF : toutes les partitions publiées d’un poste."""
+
+    def get(self, request, poste: str):
+        if poste not in PartPoste.values:
+            raise Http404
+        is_staff = request.user.is_staff or request.user.is_superuser
+        published_only = (not is_staff) or request.GET.get("published") == "1"
+        booklet = prepare_poste_booklet(poste, published_only=published_only)
+        response = _booklet_download_response(
+            request,
+            booklet,
+            filename=poste_booklet_filename(poste),
+        )
+        if response is not None:
+            return response
+        label = dict(PartPoste.choices).get(poste, poste)
+        messages.error(request, f"Aucune partition {label}.")
+        return redirect(f"{reverse('repertoire:list')}?{urlencode({'poste': poste})}")
 
 
 class PieceAudioDownloadView(MusicianRequiredMixin, View):

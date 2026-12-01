@@ -19,6 +19,11 @@ urlpatterns = [
         name="setlist_poste_pdf",
     ),
     path(
+        "poste/<str:poste>/pdf/",
+        views.PostePdfView.as_view(),
+        name="poste_pdf",
+    ),
+    path(
         "morceau/<slug:slug>/audio/",
         views.PieceAudioDownloadView.as_view(),
         name="piece_audio",

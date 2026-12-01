@@ -14,68 +14,58 @@
   {% url 'planning:dashboard' as back_href %}
 
   <header class="pl-head">
-    <div class="rep-titleline">
-      {% include "repertoire/_back.html" with href=back_href aria="Retour au calendrier" %}
-      <div class="rep-titleline__main">
-        <h1>Répertoire</h1>
-        {% page_lead "repertoire.pieces" class="page-lead--in-head" %}
-          Partitions par instrument — filtrez votre poste, une setlist ou un titre. Une setlist et un poste permettent de tout télécharger en un seul PDF.
-        {% endpage_lead %}
+    <form class="rep-list-grid" method="get" action="" data-tour="repertoire-filter"
+          @submit="syncQueryBeforeSubmit()">
+      <div class="rep-list-grid__back">
+        {% include "repertoire/_back.html" with href=back_href aria="Retour au calendrier" %}
       </div>
-    </div>
+      <h1 class="rep-list-grid__title">Répertoire</h1>
+      <div class="rep-filter__field rep-list-grid__search">
+        <label for="rep-q">Morceaux</label>
+        <input id="rep-q" class="pl-input" type="search" name="q"
+               placeholder="Quelques lettres…" autocomplete="off"
+               x-model="query"
+               @keydown.enter.prevent="syncQueryBeforeSubmit(); $el.form.requestSubmit()">
+      </div>
+
+      <div class="rep-filter__field">
+        <label for="poste">Poste</label>
+        <select id="poste" name="poste" onchange="this.form.submit()">
+          <option value="all" {% if selected_poste == 'all' %}selected{% endif %}>Tous</option>
+          {% for value, label in poste_choices %}
+          <option value="{{ value }}" {% if selected_poste == value %}selected{% endif %}>{{ label }}{% if value in user_postes %} · mon poste{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="rep-filter__field">
+        <label for="setlist">Setlist</label>
+        <select id="setlist" name="setlist" onchange="this.form.submit()">
+          <option value="" {% if not selected_setlist %}selected{% endif %}>Toutes</option>
+          {% for s in setlist_choices %}
+          <option value="{{ s.pk }}" {% if selected_setlist == s.pk %}selected{% endif %}>
+            {{ s.title }}{% if s.event %} · {{ s.event.date_debut|date:"d/m/Y" }}{% endif %}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="rep-list-grid__download">
+        {% if booklet_action.url %}
+        <a class="pl-btn pl-btn--primary rep-list-grid__download-btn"
+           href="{{ booklet_action.url }}"
+           title="{{ booklet_action.title }}">Télécharger toutes les partitions du poste</a>
+        {% else %}
+        <span class="pl-btn rep-list-grid__download-btn is-disabled"
+              aria-disabled="true"
+              title="{{ booklet_action.title }}">Télécharger toutes les partitions du poste</span>
+        {% endif %}
+      </div>
+    </form>
+    {% page_lead "repertoire.pieces" %}
+      Partitions par instrument — filtrez votre poste, une setlist ou un titre, puis téléchargez toutes les partitions du poste.
+    {% endpage_lead %}
   </header>
-
-  <form class="rep-filter" method="get" action="" data-tour="repertoire-filter"
-        @submit="syncQueryBeforeSubmit()">
-    <div class="rep-filter__field">
-      <label for="poste">Poste</label>
-      <select id="poste" name="poste" onchange="this.form.submit()">
-        <option value="all" {% if selected_poste == 'all' %}selected{% endif %}>Tous</option>
-        {% for value, label in poste_choices %}
-        <option value="{{ value }}" {% if selected_poste == value %}selected{% endif %}>{{ label }}{% if value in user_postes %} · mon poste{% endif %}</option>
-        {% endfor %}
-      </select>
-    </div>
-
-    <div class="rep-filter__field">
-      <label for="setlist">Setlist</label>
-      <select id="setlist" name="setlist" onchange="this.form.submit()">
-        <option value="" {% if not selected_setlist %}selected{% endif %}>Toutes</option>
-        {% for s in setlist_choices %}
-        <option value="{{ s.pk }}" {% if selected_setlist == s.pk %}selected{% endif %}>
-          {{ s.title }}{% if s.event %} · {{ s.event.date_debut|date:"d/m/Y" }}{% endif %}
-        </option>
-        {% endfor %}
-      </select>
-    </div>
-
-    <div class="rep-filter__field rep-filter__field--grow">
-      <label for="rep-q">Morceau</label>
-      <input id="rep-q" class="pl-input" type="search" name="q"
-             placeholder="Quelques lettres…" autocomplete="off"
-             x-model="query"
-             @keydown.enter.prevent="syncQueryBeforeSubmit(); $el.form.requestSubmit()">
-    </div>
-  </form>
-
-  {% if booklet %}
-  <section class="rep-booklet" aria-label="Livret PDF du poste">
-    <p class="rep-booklet__title">PDF {{ booklet.poste_label }}</p>
-    <p class="rep-muted">
-      {% if booklet.ready %}
-      {{ booklet.ready }} partition{{ booklet.ready|pluralize }} dans l’ordre de « {{ booklet.setlist.title }} »{% if booklet.setlist.event %} · {{ booklet.setlist.event.date_debut|date:"d/m/Y" }}{% endif %}.
-      {% else %}
-      Aucune partition dans « {{ booklet.setlist.title }} ».
-      {% endif %}
-      {% if booklet.missing %}
-      Sans fichier : {{ booklet.missing|join:", " }}.
-      {% endif %}
-    </p>
-    {% if booklet.ready %}
-    <a class="pl-btn pl-btn--primary" href="{% url 'repertoire:setlist_poste_pdf' booklet.setlist.pk %}?poste={{ selected_poste }}&amp;published=1">Télécharger le PDF</a>
-    {% endif %}
-  </section>
-  {% endif %}
 
   {% if pieces %}
   <section class="pl-section" aria-live="polite">

@@ -26,6 +26,10 @@ def booklet_download_filename(setlist: Setlist, poste: str) -> str:
     return f"{base}-{poste_slug}.pdf"
 
 
+def poste_booklet_filename(poste: str) -> str:
+    return f"{slugify(poste) or 'poste'}.pdf"
+
+
 def collect_setlist_poste_entries(
     setlist: Setlist,
     poste: str,
@@ -88,6 +92,42 @@ def _event_date_label(setlist: Setlist) -> str:
     if isinstance(moment, datetime) and timezone.is_aware(moment):
         moment = timezone.localtime(moment)
     return moment.strftime("%d/%m/%Y")
+
+
+def collect_poste_entries(poste: str, *, published_only: bool) -> list[BookletEntry]:
+    """Partitions publiées d’un poste, par titre de morceau."""
+    parts = (
+        Part.objects.filter(poste=poste)
+        .select_related("piece")
+        .order_by("piece__title", "piece_id")
+    )
+    if published_only:
+        parts = parts.filter(piece__is_published=True)
+    entries: list[BookletEntry] = []
+    for part in parts:
+        title = part.piece.title
+        if not part.file:
+            entries.append(BookletEntry(title, None, "partition manquante"))
+            continue
+        path = Path(part.file.path)
+        if not path.is_file():
+            entries.append(BookletEntry(title, None, "fichier absent"))
+            continue
+        entries.append(BookletEntry(title, path, ""))
+    return entries
+
+
+def prepare_poste_booklet(poste: str, *, published_only: bool) -> BookletPdf:
+    entries = collect_poste_entries(poste, published_only=published_only)
+    slots = [
+        (index, entry.title, entry.path, entry.missing_reason)
+        for index, entry in enumerate(entries, start=1)
+    ]
+    return build_setlist_booklet_pdf(
+        title="Répertoire",
+        poste_label=dict(PartPoste.choices).get(poste, poste),
+        slots=slots,
+    )
 
 
 def prepare_setlist_booklet(

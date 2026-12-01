@@ -1064,7 +1064,8 @@ class SetlistBookletTests(TestCase):
             reverse("repertoire:list"),
             {"poste": "trompette_4", "setlist": self.setlist.pk},
         )
-        self.assertContains(response, "PDF 4e trompette")
+        self.assertContains(response, "Télécharger toutes les partitions du poste")
+        self.assertContains(response, "Morceaux")
         self.assertContains(response, "Café")
         self.assertContains(
             response,
@@ -1075,7 +1076,23 @@ class SetlistBookletTests(TestCase):
             reverse("repertoire:list"),
             {"poste": "all", "setlist": self.setlist.pk},
         )
-        self.assertNotContains(all_postes, "Télécharger le PDF")
+        self.assertContains(all_postes, 'aria-disabled="true"')
+        self.assertNotContains(all_postes, self.url)
+
+    def test_list_download_without_setlist_covers_the_poste(self):
+        import pikepdf
+
+        self.client.login(username="sub-player", password="x")
+        poste_url = reverse("repertoire:poste_pdf", args=["trompette_4"])
+        page = self.client.get(reverse("repertoire:list"), {"poste": "trompette_4"})
+        self.assertContains(page, f"{poste_url}?published=1")
+        response = self.client.get(poste_url, {"published": "1"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("trompette_4.pdf", response["Content-Disposition"])
+        data = self._pdf_bytes(response)
+        self.assertNotIn("Secret Tune", self._cover_text(data))
+        with pikepdf.open(io.BytesIO(data)) as pdf:
+            self.assertEqual(len(pdf.pages), 4)
 
     def test_staff_setlist_form_offers_booklet(self):
         self.client.login(username="booklet-staff", password="x")
