@@ -2158,6 +2158,53 @@ class CalendarSummaryTests(PlanningBaseTestCase):
         self.assertEqual(r2.status_code, 200)
         self.assertContains(r2, reverse("repertoire:staff_setlist_edit", args=[sl.pk]))
 
+    def test_calendar_day_panel_order_presence_setlist_roadmap_salon(self):
+        """Panneau jour : Ma présence → Setlist → Feuille de route → Salon."""
+        from chat.models import ChatMembership
+        from chat.services import ensure_event_room
+        from planning.models import EventRoadmap
+        from repertoire.models import Setlist
+
+        concert_type = EventType.objects.create(nom="Concert ordre panneau")
+        concert = Event.objects.create(
+            titre="Ordre panneau",
+            type=concert_type,
+            venue=self.venue,
+            date_debut=timezone.now() + timedelta(days=28),
+            statut=Event.Statut.CONFIRME,
+            public=True,
+        )
+        EventParticipation.objects.create(
+            event=concert,
+            user=self.musician,
+            status=self.statuses["invited"],
+        )
+        Setlist.objects.create(title="Programme ordre", event=concert, is_active=True)
+        EventRoadmap.objects.create(
+            event=concert,
+            dress_code="noir",
+            material_notes="Partitions",
+            notified_at=timezone.now(),
+        )
+        room = ensure_event_room(concert)
+        ChatMembership.objects.get_or_create(room=room, user=self.musician)
+
+        self.client.login(username="musi", password="pass12345")
+        year = timezone.localtime(concert.date_debut).year
+        day = timezone.localtime(concert.date_debut).date().isoformat()
+        r = self.client.get(
+            reverse("planning:dashboard"), {"year": year, "day": day}
+        )
+        self.assertEqual(r.status_code, 200)
+        html = r.content.decode()
+        i_presence = html.find("Ma présence")
+        i_setlist = html.find("Setlist — Programme ordre")
+        i_roadmap = html.find("Feuille de route")
+        i_salon = html.find('aria-label="Salon"')
+        self.assertGreater(i_presence, 0)
+        self.assertGreater(i_setlist, i_presence)
+        self.assertGreater(i_roadmap, i_setlist)
+        self.assertGreater(i_salon, i_roadmap)
     def test_calendar_shows_chat_link_with_unread(self):
         room = ChatRoom.objects.get(event=self.event)
         post_message(room=room, author=self.staff, body="Coucou orchestre")

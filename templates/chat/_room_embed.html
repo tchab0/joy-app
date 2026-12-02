@@ -8,6 +8,7 @@ embedded (True), show_chat_chrome (False on poll), compact (False), show_staff_p
 {{ mention_members|json_script:mention_members_script_id }}
 {{ read_cursors|json_script:read_cursors_script_id }}
 <div class="chat-room{% if embedded %} chat-room--embedded{% endif %}{% if compact %} chat-room--compact{% endif %}"
+     :class="{ 'is-empty': !messages.length }"
      x-data="chatRoom({
        messagesScriptId: '{{ messages_script_id|escapejs }}',
        membersScriptId: '{{ mention_members_script_id|escapejs }}',

@@ -133,42 +133,44 @@
   </div>
 
   {% else %}
-  {% if chat_link or event.chat_room %}
-  <a class="pl-day-events__salon" href="{% url 'chat:room' chat_link.room_id|default:event.chat_room.pk %}">
-    <span>Salon « {{ event.titre }} »</span>
-    {% if chat_link.unread %}
-    <span class="pl-day-events__salon-unread">
-      <span class="pl-chat-badge" aria-label="{{ chat_link.unread }} non lus">{{ chat_link.unread }}</span>
-      <span>non lu{{ chat_link.unread|pluralize }}</span>
-    </span>
+  <section class="pl-accept__response"
+           x-data="respondButtons({% if participation %}{{ participation.pk }}{% else %}null{% endif %}, '{% if participation %}{{ participation.status.code }}{% else %}invited{% endif %}', { eventPk: {{ event.pk }}, eventConfirmed: true, eventDateISO: '{{ event.date_debut|date:"Y-m-d" }}', eventDateLabel: '{{ event.date_debut|date:"D d/m/Y H:i" }}', posteLabel: '{% if participation and participation.poste %}{{ participation.poste_label|escapejs }}{% endif %}' })">
+    <p class="pl-row__meta" style="margin:0 0 .5rem">
+      Date confirmée — indiquez ou mettez à jour votre présence :
+    </p>
+    <div class="pl-row__actions pl-accept__actions pl-accept__actions--inline" :class="code === 'confirmed' && 'is-confirmed-rsvp'">
+      <span class="pl-badge pl-badge--{% if participation %}{{ participation.status.color_token|default:'neutral' }}{% else %}warning{% endif %}" x-text="label">{% if participation %}{{ participation.status.label }}{% else %}À répondre{% endif %}</span>
+      <button type="button" class="pl-btn pl-btn--yes" :class="code === 'confirmed' && 'is-active'" :disabled="busy" @click="respond('yes')">Oui</button>
+      <button type="button" class="pl-btn pl-btn--maybe" x-show="code !== 'confirmed'" :class="code === 'maybe' && 'is-active'" :disabled="busy" @click="respond('maybe')">Peut-être</button>
+      <button type="button" class="pl-btn pl-btn--no" :class="{ 'is-active': code === 'declined' || code === 'replacement_needed', 'is-invalidate': code === 'confirmed' }" :disabled="busy"
+        @click="respond('no')">Non</button>
+    </div>
+
+    {% if eligible_subs and participation %}
+    <div x-show="code === 'declined' || code === 'replacement_needed'" x-cloak x-transition.opacity class="pl-reveal" style="margin-top:1rem">
+      <h3 style="font-size:.85rem;margin-bottom:.5rem;color:var(--muted)">Proposer un remplaçant</h3>
+      <div class="pl-row__actions" style="flex-direction:column;align-items:stretch;max-width:20rem" x-data="{ candidate: '', busy2: false }">
+        <select x-model="candidate" style="padding:.55rem;border:1px solid var(--border);border-radius:var(--r);font:inherit;margin-bottom:.5rem">
+          <option value="">Choisir…</option>
+          {% for sub in eligible_subs %}
+          <option value="{{ sub.user_id }}">{{ sub.user.get_full_name|default:sub.user.username }}{% if sub.section %} ({{ sub.section.name }}){% endif %}</option>
+          {% endfor %}
+        </select>
+        <button type="button" class="pl-btn pl-btn--primary" :disabled="!candidate || busy2"
+          @click="busy2=true; fetch('{% url 'planning:propose_sub' participation.pk %}', {method:'POST', headers:{'X-CSRFToken':'{{ csrf_token }}','Content-Type':'application/json'}, body: JSON.stringify({candidate_id: Number(candidate)})}).then(r=>r.json()).then(d=>{ busy2=false; if(d.ok){ code='replacement_needed'; label='Remplacement demandé'; $dispatch('pl-toast','Remplaçant proposé'); } else { $dispatch('pl-toast', d.error||'Erreur'); } })">
+          Envoyer la demande
+        </button>
+      </div>
+    </div>
     {% endif %}
-  </a>
-  {% endif %}
-
-  {% if roadmap and participation %}
-  {% if is_planning_staff %}
-  <a class="pl-day-events__salon pl-day-events__salon--staff" href="{% url 'planning:event_roadmap_edit' event.pk %}">
-    <span>Feuille de route</span>
-    <span>Éditer</span>
-  </a>
-  <a class="pl-day-events__salon joy-musician-fallback" href="{% url 'planning:event_roadmap' event.pk %}">
-    <span>Feuille de route</span>
-    <span>Voir</span>
-  </a>
-  {% else %}
-  <a class="pl-day-events__salon" href="{% url 'planning:event_roadmap' event.pk %}">
-    <span>Feuille de route</span>
-    <span>Voir</span>
-  </a>
-  {% endif %}
-  {% elif is_planning_staff %}
-  <a class="pl-day-events__salon pl-day-events__salon--staff" href="{% url 'planning:event_roadmap_edit' event.pk %}">
-    <span>Feuille de route</span>
-    <span>{% if roadmap %}Éditer{% else %}Créer{% endif %}</span>
-  </a>
-  {% endif %}
-
-  {% include "planning/_add_to_calendar.html" with event=event %}
+    {% if participation %}
+    {% include "planning/_rsvp_invalidate_modal.html" with prefix=participation.pk %}
+    {% include "planning/_rsvp_maybe_remind_modal.html" with prefix=participation.pk %}
+    {% else %}
+    {% include "planning/_rsvp_invalidate_modal.html" with prefix=event.pk %}
+    {% include "planning/_rsvp_maybe_remind_modal.html" with prefix=event.pk %}
+    {% endif %}
+  </section>
 
   {% if setlist %}
   <details id="setlist" class="pl-section pl-setlist-fold" style="margin-top:1.25rem">
@@ -219,44 +221,42 @@
   </section>
   {% endif %}
 
-  <section class="pl-accept__response"
-           x-data="respondButtons({% if participation %}{{ participation.pk }}{% else %}null{% endif %}, '{% if participation %}{{ participation.status.code }}{% else %}invited{% endif %}', { eventPk: {{ event.pk }}, eventConfirmed: true, eventDateISO: '{{ event.date_debut|date:"Y-m-d" }}', eventDateLabel: '{{ event.date_debut|date:"D d/m/Y H:i" }}', posteLabel: '{% if participation and participation.poste %}{{ participation.poste_label|escapejs }}{% endif %}' })">
-    <p class="pl-row__meta" style="margin:0 0 .5rem">
-      Date confirmée — indiquez ou mettez à jour votre présence :
-    </p>
-    <div class="pl-row__actions pl-accept__actions pl-accept__actions--inline" :class="code === 'confirmed' && 'is-confirmed-rsvp'">
-      <span class="pl-badge pl-badge--{% if participation %}{{ participation.status.color_token|default:'neutral' }}{% else %}warning{% endif %}" x-text="label">{% if participation %}{{ participation.status.label }}{% else %}À répondre{% endif %}</span>
-      <button type="button" class="pl-btn pl-btn--yes" :class="code === 'confirmed' && 'is-active'" :disabled="busy" @click="respond('yes')">Oui</button>
-      <button type="button" class="pl-btn pl-btn--maybe" x-show="code !== 'confirmed'" :class="code === 'maybe' && 'is-active'" :disabled="busy" @click="respond('maybe')">Peut-être</button>
-      <button type="button" class="pl-btn pl-btn--no" :class="{ 'is-active': code === 'declined' || code === 'replacement_needed', 'is-invalidate': code === 'confirmed' }" :disabled="busy"
-        @click="respond('no')">Non</button>
-    </div>
+  {% if roadmap and participation %}
+  {% if is_planning_staff %}
+  <a class="pl-day-events__salon pl-day-events__salon--staff" href="{% url 'planning:event_roadmap_edit' event.pk %}">
+    <span>Feuille de route</span>
+    <span>Éditer</span>
+  </a>
+  <a class="pl-day-events__salon joy-musician-fallback" href="{% url 'planning:event_roadmap' event.pk %}">
+    <span>Feuille de route</span>
+    <span>Voir</span>
+  </a>
+  {% else %}
+  <a class="pl-day-events__salon" href="{% url 'planning:event_roadmap' event.pk %}">
+    <span>Feuille de route</span>
+    <span>Voir</span>
+  </a>
+  {% endif %}
+  {% elif is_planning_staff %}
+  <a class="pl-day-events__salon pl-day-events__salon--staff" href="{% url 'planning:event_roadmap_edit' event.pk %}">
+    <span>Feuille de route</span>
+    <span>{% if roadmap %}Éditer{% else %}Créer{% endif %}</span>
+  </a>
+  {% endif %}
 
-    {% if eligible_subs and participation %}
-    <div x-show="code === 'declined' || code === 'replacement_needed'" x-cloak x-transition.opacity class="pl-reveal" style="margin-top:1rem">
-      <h3 style="font-size:.85rem;margin-bottom:.5rem;color:var(--muted)">Proposer un remplaçant</h3>
-      <div class="pl-row__actions" style="flex-direction:column;align-items:stretch;max-width:20rem" x-data="{ candidate: '', busy2: false }">
-        <select x-model="candidate" style="padding:.55rem;border:1px solid var(--border);border-radius:var(--r);font:inherit;margin-bottom:.5rem">
-          <option value="">Choisir…</option>
-          {% for sub in eligible_subs %}
-          <option value="{{ sub.user_id }}">{{ sub.user.get_full_name|default:sub.user.username }}{% if sub.section %} ({{ sub.section.name }}){% endif %}</option>
-          {% endfor %}
-        </select>
-        <button type="button" class="pl-btn pl-btn--primary" :disabled="!candidate || busy2"
-          @click="busy2=true; fetch('{% url 'planning:propose_sub' participation.pk %}', {method:'POST', headers:{'X-CSRFToken':'{{ csrf_token }}','Content-Type':'application/json'}, body: JSON.stringify({candidate_id: Number(candidate)})}).then(r=>r.json()).then(d=>{ busy2=false; if(d.ok){ code='replacement_needed'; label='Remplacement demandé'; $dispatch('pl-toast','Remplaçant proposé'); } else { $dispatch('pl-toast', d.error||'Erreur'); } })">
-          Envoyer la demande
-        </button>
-      </div>
-    </div>
+  {% if chat_link or event.chat_room %}
+  <a class="pl-day-events__salon" href="{% url 'chat:room' chat_link.room_id|default:event.chat_room.pk %}">
+    <span>Salon « {{ event.titre }} »</span>
+    {% if chat_link.unread %}
+    <span class="pl-day-events__salon-unread">
+      <span class="pl-chat-badge" aria-label="{{ chat_link.unread }} non lus">{{ chat_link.unread }}</span>
+      <span>non lu{{ chat_link.unread|pluralize }}</span>
+    </span>
     {% endif %}
-    {% if participation %}
-    {% include "planning/_rsvp_invalidate_modal.html" with prefix=participation.pk %}
-    {% include "planning/_rsvp_maybe_remind_modal.html" with prefix=participation.pk %}
-    {% else %}
-    {% include "planning/_rsvp_invalidate_modal.html" with prefix=event.pk %}
-    {% include "planning/_rsvp_maybe_remind_modal.html" with prefix=event.pk %}
-    {% endif %}
-  </section>
+  </a>
+  {% endif %}
+
+  {% include "planning/_add_to_calendar.html" with event=event %}
 
   {% if roster_rows or roster_extras or roster_unassigned or by_section or cal_summary %}
   <section class="pl-section" style="margin-top:1.25rem"

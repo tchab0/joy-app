@@ -482,35 +482,6 @@
               {% endif %}
 
               {% if not s.is_poll_option %}
-              {% if event.cal_chat %}
-              <section class="pl-day-events__chat" aria-label="Salon">
-                <div class="pl-day-events__presence-head">
-                  <h3>Salon</h3>
-                  {% if event.cal_chat.unread %}
-                  <span class="pl-chat-badge" aria-label="{{ event.cal_chat.unread }} non lus">{{ event.cal_chat.unread }}</span>
-                  {% endif %}
-                </div>
-                <template x-if="selectedDay === '{{ day.iso }}'">
-                  <div class="pl-day-events__chat-live"
-                       x-data="calendarChatEmbed('{% url 'chat:room_embed' event.cal_chat.room_id %}')"
-                       x-init="load()">
-                    <p class="pl-day-events__msgs-empty" x-show="loading" x-cloak>Chargement du salon…</p>
-                    <p class="pl-day-events__msgs-empty" x-show="error" x-cloak x-text="error"></p>
-                    <div x-ref="mount"></div>
-                  </div>
-                </template>
-              </section>
-              {% endif %}
-
-              {% if s.is_rehearsal and event.cal_chat %}
-              <a class="pl-btn pl-btn--primary pl-day-events__propose" href="{% url 'chat:room' event.cal_chat.room_id %}">
-                <span>Proposer un morceau</span>
-                {% if event.cal_chat.unread %}
-                <span class="pl-chat-badge" aria-label="{{ event.cal_chat.unread }} non lus">{{ event.cal_chat.unread }}</span>
-                {% endif %}
-              </a>
-              {% endif %}
-
               {% if s.is_rehearsal %}
               {% if is_planning_staff %}
               <a class="pl-day-events__salon pl-day-events__salon--staff" href="{% url 'repetitions:staff_edit' event.pk %}">
@@ -553,6 +524,35 @@
               <a class="pl-day-events__salon" href="{% url 'planning:event_roadmap' event.pk %}">
                 <span>Feuille de route</span>
                 <span>Voir</span>
+              </a>
+              {% endif %}
+
+              {% if event.cal_chat %}
+              <section class="pl-day-events__chat" aria-label="Salon">
+                <div class="pl-day-events__presence-head">
+                  <h3>Salon</h3>
+                  {% if event.cal_chat.unread %}
+                  <span class="pl-chat-badge" aria-label="{{ event.cal_chat.unread }} non lus">{{ event.cal_chat.unread }}</span>
+                  {% endif %}
+                </div>
+                <template x-if="selectedDay === '{{ day.iso }}'">
+                  <div class="pl-day-events__chat-live"
+                       x-data="calendarChatEmbed('{% url 'chat:room_embed' event.cal_chat.room_id %}')"
+                       x-init="load()">
+                    <p class="pl-day-events__msgs-empty" x-show="loading" x-cloak>Chargement du salon…</p>
+                    <p class="pl-day-events__msgs-empty" x-show="error" x-cloak x-text="error"></p>
+                    <div x-ref="mount"></div>
+                  </div>
+                </template>
+              </section>
+              {% endif %}
+
+              {% if s.is_rehearsal and event.cal_chat %}
+              <a class="pl-btn pl-btn--primary pl-day-events__propose" href="{% url 'chat:room' event.cal_chat.room_id %}">
+                <span>Proposer un morceau</span>
+                {% if event.cal_chat.unread %}
+                <span class="pl-chat-badge" aria-label="{{ event.cal_chat.unread }} non lus">{{ event.cal_chat.unread }}</span>
+                {% endif %}
               </a>
               {% endif %}
               {% if s.is_awaiting_staff and not s.is_confirmed %}

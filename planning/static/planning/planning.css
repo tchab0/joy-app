@@ -1394,6 +1394,14 @@
     padding-top: .65rem;
     border-top: 1px solid var(--border);
   }
+  /* Salon sans messages : moins de hauteur sous feuille de route / setlist */
+  .pl-day-events__chat:has(.chat-room--compact.is-empty) {
+    margin-top: .55rem;
+    padding-top: .45rem;
+  }
+  .pl-day-events__chat:has(.chat-room--compact.is-empty) .pl-day-events__presence-head {
+    margin-bottom: .25rem;
+  }
   .pl-day-events__presence-head {
     display: flex;
     flex-wrap: wrap;

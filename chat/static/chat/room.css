@@ -2104,6 +2104,16 @@
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
   }
+  /* Salon vide : pas de grand cadre vide au-dessus du composer */
+  .chat-room--embedded.chat-room--compact.is-empty .chat-thread {
+    min-height: 0;
+    max-height: 0;
+    overflow: hidden;
+    flex: 0 0 auto;
+  }
+  .chat-room--embedded.chat-room--compact.is-empty {
+    margin-top: .25rem;
+  }
   .chat-room--embedded.chat-room--compact .chat-composer {
     position: static;
     flex: 0 0 auto;
