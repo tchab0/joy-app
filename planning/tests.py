@@ -2205,6 +2205,43 @@ class CalendarSummaryTests(PlanningBaseTestCase):
         self.assertGreater(i_setlist, i_presence)
         self.assertGreater(i_roadmap, i_setlist)
         self.assertGreater(i_salon, i_roadmap)
+
+    def test_same_day_events_use_desktop_columns(self):
+        """Deux ou trois événements le même jour : panneau en colonnes."""
+        concert_type = EventType.objects.create(nom="Concert colonnes")
+        day = timezone.localdate() + timedelta(days=12)
+        for hour, title in ((15, "Matinée"), (20, "Soirée")):
+            Event.objects.create(
+                titre=title,
+                type=concert_type,
+                venue=self.venue,
+                date_debut=timezone.make_aware(
+                    datetime.combine(day, time(hour, 0))
+                ),
+                statut=Event.Statut.CONFIRME,
+                public=True,
+            )
+        self.client.login(username="musi", password="pass12345")
+        r = self.client.get(reverse("planning:dashboard"), {"year": day.year})
+        self.assertEqual(r.status_code, 200)
+        html = r.content.decode()
+        iso = day.isoformat()
+        today = timezone.localdate()
+        month_i = (day.year - today.year) * 12 + (day.month - today.month)
+        self.assertIn(
+            f'class="pl-day-events pl-day-events--cols" data-day="{iso}" data-count="2" style="--i: {month_i}"',
+            html,
+        )
+        single = timezone.localtime(self.event.date_debut).date().isoformat()
+        self.assertIn(
+            f'class="pl-day-events" data-day="{single}" data-count="1"',
+            html,
+        )
+        self.assertNotIn(
+            f'class="pl-day-events pl-day-events--cols" data-day="{single}"',
+            html,
+        )
+
     def test_calendar_shows_chat_link_with_unread(self):
         room = ChatRoom.objects.get(event=self.event)
         post_message(room=room, author=self.staff, body="Coucou orchestre")

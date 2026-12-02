@@ -1,0 +1,439 @@
+          <div class="pl-day-events{% if cols %} pl-day-events--cols{% endif %}" data-day="{{ day.iso }}" data-count="{{ day.events|length }}"{% if cols %} style="--i: {{ month_i }}"{% endif %} x-show="selectedDay === '{{ day.iso }}'" x-cloak>
+            <p class="pl-day-events__label">{{ day.date|date:"l d F" }}</p>
+            <div class="pl-day-events__cards">
+            {% for event in day.events %}
+            {% with s=event.cal_summary %}
+            <article class="pl-day-events__card{% if s.is_confirmed %} is-confirmed{% endif %}{% if s.is_proposal %} is-proposal{% endif %}{% if s.is_rehearsal %} is-rehearsal{% endif %}"
+                     x-show="eventVisible('{{ s.layer|default:'other' }}')">
+              <a class="pl-day-events__item" href="{% if s.is_poll_option %}{% url 'planning:poll_detail' s.poll_id %}{% elif s.is_rehearsal and event.cal_chat %}{% url 'chat:room' event.cal_chat.room_id %}{% elif s.is_rehearsal %}{% url 'repetitions:detail' event.pk %}{% else %}{% url 'planning:event_detail' event.pk %}{% endif %}">
+                <span class="pl-day-events__title-row">
+                  <strong>{{ event.titre }}</strong>
+                  {% if event.cal_chat and event.cal_chat.unread %}
+                  <span class="pl-chat-badge" aria-label="{{ event.cal_chat.unread }} non lus">{{ event.cal_chat.unread }}</span>
+                  {% endif %}
+                </span>
+                <span class="pl-day-events__type">
+                  {{ s.kind_label }}{% if s.type_nom and s.type_nom != s.kind_label %} · {{ s.type_nom }}{% endif %}
+                </span>
+              </a>
+              <dl class="pl-event-stats">
+                <div>
+                  <dt>Date</dt>
+                  <dd>{{ s.date_label }} · {{ s.time_label }}</dd>
+                </div>
+                <div>
+                  <dt>Lieu</dt>
+                  <dd>{% if s.lieu %}{{ s.lieu }}{% else %}—{% endif %}</dd>
+                </div>
+                {% if s.proposed_by_label and not s.is_confirmed %}
+                <div>
+                  <dt>Proposé par</dt>
+                  <dd>{{ s.proposed_by_label }}</dd>
+                </div>
+                {% endif %}
+                {% if s.deadline_label and not s.is_confirmed %}
+                <div>
+                  <dt>Deadline</dt>
+                  <dd>Répondre avant le {{ s.deadline_label }}</dd>
+                </div>
+                {% endif %}
+                {% if s.is_poll_option %}
+                <div>
+                  <dt>Statut</dt>
+                  <dd>
+                    {% if s.poll_answered %}
+                      Vote enregistré
+                    {% else %}
+                      Sondage ouvert — votez pour cette date
+                    {% endif %}
+                  </dd>
+                </div>
+                {% if s.poll_vote_counts_label %}
+                <div>
+                  <dt>Votes</dt>
+                  <dd>{{ s.poll_vote_counts_label }}</dd>
+                </div>
+                {% endif %}
+                {% else %}
+                {% if s.is_awaiting_staff and not s.is_confirmed %}
+                <div>
+                  <dt>Statut</dt>
+                  <dd>En attente du staff — invisible du reste de l’orchestre tant que le sondage n’est pas lancé.</dd>
+                </div>
+                {% elif s.has_open_poll and not s.is_confirmed %}
+                <div>
+                  <dt>Sondage</dt>
+                  <dd>
+                    {% if s.poll_answered %}
+                      Vote enregistré (date non encore confirmée)
+                    {% else %}
+                      Sondage en cours — votez sur les dates proposées
+                    {% endif %}
+                  </dd>
+                </div>
+                {% if s.poll_vote_counts_label %}
+                <div>
+                  <dt>Votes</dt>
+                  <dd>{{ s.poll_vote_counts_label }}</dd>
+                </div>
+                {% endif %}
+                {% endif %}
+                {% if s.is_concert and s.is_confirmed %}
+                <div>
+                  <dt>Météo</dt>
+                  <dd data-calendar-weather="{{ event.pk }}" hidden></dd>
+                </div>
+                {% endif %}
+                {% if s.is_rehearsal %}
+                {% if is_planning_staff %}
+                <div class="joy-staff-ui">
+                  <dt>Présents</dt>
+                  <dd>
+                    {{ s.n_presents }}
+                    <span class="pl-event-stats__split">
+                      ({{ s.n_titulaires }} tit. · {{ s.n_remplacants }} remp.)
+                    </span>
+                  </dd>
+                </div>
+                <div class="pl-event-stats__missing joy-staff-ui">
+                  <dt>Instruments manquants</dt>
+                  <dd class="{% if s.instruments_manquants %}is-warn{% else %}is-ok{% endif %}">
+                    {% if s.instruments_manquants_detail %}
+                    <ul class="pl-missing__list" data-missing-invite-locks>
+                      {% for m in s.instruments_manquants_detail %}
+                      <li class="pl-missing__item">
+                        <span class="pl-missing__name">{{ m.name }}</span>
+                        {% if m.maybe %}
+                        <ul class="pl-missing__maybe">
+                          {% for mb in m.maybe %}
+                          <li>
+                            <span class="pl-badge pl-badge--warning">Peut-être</span>
+                            {{ mb.name }}{% if mb.poste_label %} · {{ mb.poste_label }}{% endif %}
+                            {% if mb.remind_at %}
+                            <span class="pl-missing__remind">— relance le {{ mb.remind_at|date:"d/m/Y" }}</span>
+                            {% elif mb.remind_weekly %}
+                            <span class="pl-missing__remind">— relance chaque semaine</span>
+                            {% endif %}
+                          </li>
+                          {% endfor %}
+                        </ul>
+                        {% endif %}
+                        {% if m.eligible %}
+                        <form class="pl-missing__invite"
+                              method="post"
+                              action="{% url 'planning:invite_musician' event.pk %}">
+                          {% csrf_token %}
+                          <input type="hidden" name="next"
+                                 value="{% url 'planning:dashboard' %}?year={{ calendar_year }}&day={{ day.iso }}">
+                          <select name="invite_slot" required
+                                  aria-label="Remplaçant pour {{ m.name }}">
+                            <option value="">Remplaçant…</option>
+                            {% for e in m.eligible %}
+                            <option value="{{ e.invite_slot }}"
+                                    data-user-id="{{ e.user_id }}">{{ e.name }}</option>
+                            {% endfor %}
+                          </select>
+                          <button type="submit" class="pl-btn pl-btn--primary">
+                            Inviter
+                          </button>
+                        </form>
+                        {% else %}
+                        <span class="pl-missing__none">Aucun remplaçant éligible</span>
+                        {% endif %}
+                      </li>
+                      {% endfor %}
+                    </ul>
+                    {% else %}
+                    Aucun
+                    {% endif %}
+                  </dd>
+                </div>
+                {% endif %}
+                <div{% if is_planning_staff %} class="joy-musician-fallback"{% endif %}>
+                  <dt>Setlist</dt>
+                  <dd>
+                    {% if event.cal_rehearsal_plan.n_items %}
+                    {{ event.cal_rehearsal_plan.n_items }} morceau{{ event.cal_rehearsal_plan.n_items|pluralize }}
+                    {% else %}
+                    Pas encore de morceaux
+                    {% endif %}
+                  </dd>
+                </div>
+                {% elif not s.is_proposal %}
+                {% if is_planning_staff %}
+                <div class="joy-staff-ui">
+                  <dt>Présents</dt>
+                  <dd>
+                    {{ s.n_presents }}
+                    <span class="pl-event-stats__split">
+                      ({{ s.n_titulaires }} tit. · {{ s.n_remplacants }} remp.)
+                    </span>
+                  </dd>
+                </div>
+                <div class="pl-event-stats__missing joy-staff-ui">
+                  <dt>Instruments manquants</dt>
+                  <dd class="{% if s.instruments_manquants %}is-warn{% else %}is-ok{% endif %}">
+                    {% if s.instruments_manquants_detail %}
+                    <ul class="pl-missing__list"
+                        {% if is_planning_staff %}data-missing-invite-locks{% endif %}>
+                      {% for m in s.instruments_manquants_detail %}
+                      <li class="pl-missing__item">
+                        <span class="pl-missing__name">{{ m.name }}</span>
+                        {% if m.maybe %}
+                        <ul class="pl-missing__maybe">
+                          {% for mb in m.maybe %}
+                          <li>
+                            <span class="pl-badge pl-badge--warning">Peut-être</span>
+                            {{ mb.name }}{% if mb.poste_label %} · {{ mb.poste_label }}{% endif %}
+                            {% if mb.remind_at %}
+                            <span class="pl-missing__remind">— relance le {{ mb.remind_at|date:"d/m/Y" }}</span>
+                            {% elif mb.remind_weekly %}
+                            <span class="pl-missing__remind">— relance chaque semaine</span>
+                            {% endif %}
+                          </li>
+                          {% endfor %}
+                        </ul>
+                        {% endif %}
+                        {% if is_planning_staff %}
+                          {% if m.eligible %}
+                          <form class="pl-missing__invite"
+                                method="post"
+                                action="{% url 'planning:invite_musician' event.pk %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="next"
+                                   value="{% url 'planning:dashboard' %}?year={{ calendar_year }}&day={{ day.iso }}">
+                            <select name="invite_slot" required
+                                    aria-label="Remplaçant pour {{ m.name }}">
+                              <option value="">Remplaçant…</option>
+                              {% for e in m.eligible %}
+                              <option value="{{ e.invite_slot }}"
+                                      data-user-id="{{ e.user_id }}">{{ e.name }}</option>
+                              {% endfor %}
+                            </select>
+                            <button type="submit" class="pl-btn pl-btn--primary">
+                              Inviter
+                            </button>
+                          </form>
+                          {% else %}
+                          <span class="pl-missing__none joy-staff-ui">Aucun remplaçant éligible</span>
+                          {% endif %}
+                        {% endif %}
+                      </li>
+                      {% endfor %}
+                    </ul>
+                    {% else %}
+                    Aucun
+                    {% endif %}
+                  </dd>
+                </div>
+                {% endif %}
+                {% endif %}
+                {% endif %}
+              </dl>
+              {% if not s.is_poll_option %}
+              {% with part=event.cal_participation %}
+              {% if not s.is_proposal and not s.is_rehearsal or not s.is_proposal and part %}
+              <section class="pl-day-events__presence" aria-label="Ma présence"
+                {% if s.is_rehearsal %}
+                x-data="rehearsalAbsence('{% url 'repetitions:toggle_absence' event.pk %}', {{ part.is_absent|yesno:'true,false' }}, {{ event.pk }})"
+                {% else %}
+                x-data="respondButtons({% if part %}{{ part.id }}{% else %}null{% endif %}, '{% if part %}{{ part.status_code }}{% else %}invited{% endif %}', { eventPk: {{ event.pk }}, eventConfirmed: {% if event.statut == 'confirme' %}true{% else %}false{% endif %}, eventDateISO: '{{ event.date_debut|date:"Y-m-d" }}', eventDateLabel: '{{ event.date_debut|date:"D d/m/Y H:i" }}', posteLabel: '{% if part %}{{ part.poste_label|escapejs }}{% endif %}' })"
+                {% endif %}>
+                {% if s.is_rehearsal %}
+                <div class="pl-day-events__presence-head">
+                  <h3>Ma présence</h3>
+                </div>
+                {% include "planning/_presence_buttons.html" with initially_absent=part.is_absent %}
+                {% include "planning/_rsvp_invalidate_modal.html" with prefix=part.id %}
+                {% else %}
+                <div class="pl-day-events__presence-head">
+                  <h3>Ma présence</h3>
+                  {% if part and part.poste_label %}
+                  <span class="pl-day-events__poste">{{ part.poste_label }}</span>
+                  {% endif %}
+                </div>
+                <div class="pl-row__actions pl-accept__actions pl-accept__actions--inline pl-day-events__presence-actions" :class="code === 'confirmed' && 'is-confirmed-rsvp'">
+                  <span class="pl-badge pl-badge--{% if part %}{{ part.status_color }}{% else %}warning{% endif %}" x-text="label">{% if part %}{{ part.status_label }}{% else %}À répondre{% endif %}</span>
+                  <button type="button" class="pl-btn pl-btn--yes" :class="code === 'confirmed' && 'is-active'" :disabled="busy" @click="respond('yes')">Oui</button>
+                  <button type="button" class="pl-btn pl-btn--maybe" x-show="code !== 'confirmed'" :class="code === 'maybe' && 'is-active'" :disabled="busy" @click="respond('maybe')">Peut-être</button>
+                  <button type="button" class="pl-btn pl-btn--no" :class="{ 'is-active': code === 'declined' || code === 'replacement_needed', 'is-invalidate': code === 'confirmed' }" :disabled="busy"
+                    @click="respond('no')">Non</button>
+                </div>
+                {% include "planning/_rsvp_invalidate_modal.html" with prefix=part.id|default:event.pk %}
+                {% include "planning/_rsvp_maybe_remind_modal.html" with prefix=part.id|default:event.pk %}
+                {% endif %}
+              </section>
+              {% endif %}
+              {% endwith %}
+              {% endif %}
+
+              {% if not s.is_poll_option %}
+              {% if s.is_rehearsal %}
+              {% if is_planning_staff %}
+              <a class="pl-day-events__salon pl-day-events__salon--staff" href="{% url 'repetitions:staff_edit' event.pk %}">
+                <span>{% if event.cal_rehearsal_plan.n_items %}Setlist — {{ event.cal_rehearsal_plan.n_items }} morceau{{ event.cal_rehearsal_plan.n_items|pluralize }}{% else %}Setlist{% endif %}</span>
+                <span>{% if event.cal_rehearsal_plan.n_items %}Éditer{% else %}Créer{% endif %}</span>
+              </a>
+              <a class="pl-day-events__salon joy-musician-fallback" href="{% url 'repetitions:detail' event.pk %}">
+                <span>{% if event.cal_rehearsal_plan.n_items %}Setlist — {{ event.cal_rehearsal_plan.n_items }} morceau{{ event.cal_rehearsal_plan.n_items|pluralize }}{% else %}Setlist{% endif %}</span>
+                <span>Voir</span>
+              </a>
+              {% else %}
+              <a class="pl-day-events__salon" href="{% url 'repetitions:detail' event.pk %}">
+                <span>{% if event.cal_rehearsal_plan.n_items %}Setlist — {{ event.cal_rehearsal_plan.n_items }} morceau{{ event.cal_rehearsal_plan.n_items|pluralize }}{% else %}Setlist{% endif %}</span>
+                <span>Voir</span>
+              </a>
+              {% endif %}
+              {% elif event.cal_setlist %}
+              {% if is_planning_staff %}
+              <a class="pl-day-events__salon pl-day-events__salon--staff" href="{% url 'repertoire:staff_setlist_edit' event.cal_setlist.id %}">
+                <span>Setlist — {{ event.cal_setlist.title }}</span>
+                <span>Éditer</span>
+              </a>
+              <a class="pl-day-events__salon joy-musician-fallback" href="{% url 'planning:event_detail' event.pk %}#setlist">
+                <span>Setlist — {{ event.cal_setlist.title }}</span>
+                <span>Voir</span>
+              </a>
+              {% else %}
+              <a class="pl-day-events__salon" href="{% url 'planning:event_detail' event.pk %}#setlist">
+                <span>Setlist — {{ event.cal_setlist.title }}</span>
+                <span>Voir</span>
+              </a>
+              {% endif %}
+              {% elif is_planning_staff and not s.is_proposal %}
+              <a class="pl-day-events__salon pl-day-events__salon--staff" href="{% url 'repertoire:staff_setlist_create' %}?event={{ event.pk }}">
+                <span>Setlist</span>
+                <span>Créer</span>
+              </a>
+              {% endif %}
+              {% if event.cal_roadmap %}
+              <a class="pl-day-events__salon" href="{% url 'planning:event_roadmap' event.pk %}">
+                <span>Feuille de route</span>
+                <span>Voir</span>
+              </a>
+              {% endif %}
+
+              {% if event.cal_chat %}
+              <section class="pl-day-events__chat" aria-label="Salon">
+                <div class="pl-day-events__presence-head">
+                  <h3>Salon</h3>
+                  {% if event.cal_chat.unread %}
+                  <span class="pl-chat-badge" aria-label="{{ event.cal_chat.unread }} non lus">{{ event.cal_chat.unread }}</span>
+                  {% endif %}
+                </div>
+                <template x-if="selectedDay === '{{ day.iso }}'">
+                  <div class="pl-day-events__chat-live"
+                       x-data="calendarChatEmbed('{% url 'chat:room_embed' event.cal_chat.room_id %}')"
+                       x-init="load()">
+                    <p class="pl-day-events__msgs-empty" x-show="loading" x-cloak>Chargement du salon…</p>
+                    <p class="pl-day-events__msgs-empty" x-show="error" x-cloak x-text="error"></p>
+                    <div x-ref="mount"></div>
+                  </div>
+                </template>
+              </section>
+              {% endif %}
+
+              {% if s.is_rehearsal and event.cal_chat %}
+              <a class="pl-btn pl-btn--primary pl-day-events__propose" href="{% url 'chat:room' event.cal_chat.room_id %}">
+                <span>Proposer un morceau</span>
+                {% if event.cal_chat.unread %}
+                <span class="pl-chat-badge" aria-label="{{ event.cal_chat.unread }} non lus">{{ event.cal_chat.unread }}</span>
+                {% endif %}
+              </a>
+              {% endif %}
+              {% if s.is_awaiting_staff and not s.is_confirmed %}
+              {% if is_planning_staff and s.draft_poll_id %}
+              <form class="pl-day-events__confirm" method="post"
+                    action="{% url 'planning:launch_poll' s.draft_poll_id %}">
+                {% csrf_token %}
+                <input type="hidden" name="audience" value="all">
+                <input type="hidden" name="next"
+                       value="{% url 'planning:dashboard' %}?year={{ calendar_year }}&day={{ day.iso }}">
+                <button type="submit" class="pl-btn pl-btn--primary" style="width:100%;min-height:44px">
+                  Ouvrir le sondage à l’orchestre
+                </button>
+              </form>
+              {% endif %}
+              {% if s.draft_poll_id %}
+              <a class="pl-day-events__salon" href="{% url 'planning:poll_detail' s.draft_poll_id %}">
+                <span>Proposition en brouillon</span>
+                <span>Voir / modifier</span>
+              </a>
+              {% endif %}
+              {% endif %}
+              {% if s.has_open_poll and not s.is_confirmed %}
+              <a class="pl-day-events__salon" href="{% url 'planning:poll_detail' s.poll_id %}">
+                {% if s.poll_answered %}
+                <span>Sondage — vote enregistré</span>
+                <span>Voir / modifier</span>
+                {% else %}
+                <span>Répondre au sondage</span>
+                <span>Voter</span>
+                {% endif %}
+              </a>
+              {% if is_planning_staff and s.can_confirm_event and s.option_id %}
+              <form class="pl-day-events__confirm" method="post"
+                    action="{% url 'planning:lock_poll' s.poll_id %}">
+                {% csrf_token %}
+                <input type="hidden" name="option_id" value="{{ s.option_id }}">
+                <input type="hidden" name="next"
+                       value="{% url 'planning:dashboard' %}?year={{ calendar_year }}&day={{ day.iso }}">
+                <button type="submit" class="pl-btn pl-btn--primary" style="width:100%;min-height:44px">
+                  Confirmer cette date
+                </button>
+              </form>
+              {% elif is_planning_staff and s.poll_id %}
+              <a class="pl-day-events__salon pl-day-events__salon--staff" href="{% url 'planning:poll_detail' s.poll_id %}">
+                <span>Sondage ouvert</span>
+                <span>Confirmer l’événement</span>
+              </a>
+              {% endif %}
+              {% endif %}
+              {% else %}
+              <a class="pl-day-events__salon" href="{% url 'planning:poll_detail' s.poll_id %}">
+                {% if s.poll_answered %}
+                <span>Sondage — vote enregistré</span>
+                <span>Voir / modifier</span>
+                {% else %}
+                <span>Répondre au sondage</span>
+                <span>Voter</span>
+                {% endif %}
+              </a>
+              {% if is_planning_staff and s.can_confirm_event and s.option_id %}
+              <form class="pl-day-events__confirm" method="post"
+                    action="{% url 'planning:lock_poll' s.poll_id %}">
+                {% csrf_token %}
+                <input type="hidden" name="option_id" value="{{ s.option_id }}">
+                <input type="hidden" name="next"
+                       value="{% url 'planning:dashboard' %}?year={{ calendar_year }}&day={{ day.iso }}">
+                <button type="submit" class="pl-btn pl-btn--primary" style="width:100%;min-height:44px">
+                  Confirmer cette date
+                </button>
+              </form>
+              {% elif is_planning_staff %}
+              <a class="pl-day-events__salon pl-day-events__salon--staff" href="{% url 'planning:poll_detail' s.poll_id %}">
+                <span>Sondage ouvert</span>
+                <span>Confirmer l’événement</span>
+              </a>
+              {% endif %}
+              {% endif %}
+            </article>
+            {% endwith %}
+            {% endfor %}
+            </div>
+            {% if can_propose_event or is_planning_staff %}
+            <div class="pl-day-add{% if not can_propose_event %} joy-staff-ui{% endif %}"{% if can_propose_event and is_planning_staff %} x-show="canCreate || staffUi"{% endif %}>
+              <p class="pl-day-events__label">Ajouter</p>
+              <div class="pl-day-add__actions">
+                {% if can_propose_event %}
+                <button type="button" class="pl-btn pl-btn--primary" @click="openCreate('{{ day.iso }}')">
+                  Événement
+                </button>
+                {% endif %}
+                {% if is_planning_staff %}
+                <a class="pl-btn pl-btn--staff" :href="rehearsalUrl('{{ day.iso }}')" x-show="staffUi">Répétition</a>
+                {% endif %}
+              </div>
+            </div>
+            {% endif %}
+          </div>

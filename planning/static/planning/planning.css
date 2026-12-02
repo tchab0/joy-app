@@ -1131,6 +1131,7 @@
   }
   @media (min-width: 720px) {
     .pl-year {
+      --pl-cols: 2;
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 1.5rem 1.25rem;
@@ -1138,6 +1139,7 @@
   }
   @media (min-width: 1100px) {
     .pl-year {
+      --pl-cols: 3;
       grid-template-columns: 1fr 1fr 1fr;
       gap: 1.35rem 1.1rem;
     }
@@ -1349,6 +1351,39 @@
     display: flex; flex-direction: column; gap: .65rem;
     /* Sticky site nav (~64px) — keep day details under the chrome when scrolled into view */
     scroll-margin-top: 5.5rem;
+  }
+  .pl-day-events__cards {
+    display: flex; flex-direction: column; gap: .65rem;
+    min-width: 0;
+  }
+  /* 2 ou 3 événements le même jour : une colonne par événement, sur la largeur du calendrier */
+  @media (min-width: 720px) {
+    .pl-month {
+      min-width: 0;
+      order: calc(round(down, var(--i) / var(--pl-cols), 1) * 2);
+    }
+    .pl-day-events--cols {
+      order: calc(round(down, var(--i) / var(--pl-cols), 1) * 2 + 1);
+      grid-column: 1 / -1;
+      min-width: 0;
+      margin-top: 0;
+    }
+    .pl-day-events--cols .pl-day-events__cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+      gap: .75rem;
+      align-items: stretch;
+    }
+    .pl-day-events--cols .pl-day-events__card {
+      min-width: 0;
+      overflow-wrap: break-word;
+    }
+    .pl-day-events--cols .pl-event-stats > div {
+      grid-template-columns: minmax(4.75rem, 7.5rem) minmax(0, 1fr);
+    }
+    .pl-day-events--cols .pl-event-stats__split {
+      white-space: normal;
+    }
   }
   .pl-day-events__label {
     font-size: .75rem; font-weight: 600; letter-spacing: .04em;
