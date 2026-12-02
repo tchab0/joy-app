@@ -8,6 +8,11 @@ urlpatterns = [
     path("", views.PieceListView.as_view(), name="list"),
     path("morceau/<slug:slug>/", views.PieceDetailView.as_view(), name="detail"),
     path(
+        "morceau/<slug:slug>/reperes/",
+        views.PieceFlagsUpdateView.as_view(),
+        name="piece_flags",
+    ),
+    path(
         "morceau/<slug:slug>/salon/",
         views.CreatePieceSalonView.as_view(),
         name="create_salon",

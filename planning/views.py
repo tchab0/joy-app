@@ -1053,6 +1053,9 @@ class EventDetailView(MusicianRequiredMixin, TemplateView):
             )
 
         setlist_items = list(setlist.items.all()) if setlist else []
+        from repertoire.models import attach_piece_flags
+
+        attach_piece_flags(user, [item.piece for item in setlist_items])
         roadmap = get_roadmap(event)
         attach_calendar_summaries([event])
         draft_proposal = draft_proposal_for_event(event)

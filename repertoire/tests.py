@@ -23,6 +23,7 @@ from repertoire.chorus import (
 from repertoire.models import (
     BIG_BAND_POSTES,
     PART_DISPLAY_ORDER,
+    MusicianPieceFlag,
     Part,
     PartPoste,
     Piece,
@@ -1105,3 +1106,107 @@ class SetlistBookletTests(TestCase):
         self.assertContains(edit, 'id="booklet-poste"')
         self.assertContains(edit, "4e trompette")
         self.assertContains(edit, self.url)
+
+
+class MusicianPieceFlagTests(TestCase):
+    def setUp(self):
+        self.musician = User.objects.create_user(
+            username="flag-sax", password="x", is_musician=True
+        )
+        self.other = User.objects.create_user(
+            username="flag-tp", password="x", is_musician=True
+        )
+        self.piece = Piece.objects.create(title="All of Me", is_published=True)
+        self.other_piece = Piece.objects.create(title="Moanin", is_published=True)
+        self.url = reverse("repertoire:piece_flags", args=[self.piece.slug])
+
+    def test_detail_offers_both_checks(self):
+        self.client.login(username="flag-sax", password="x")
+        r = self.client.get(reverse("repertoire:detail", args=[self.piece.slug]))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Mes repères")
+        self.assertContains(r, "rep-flag-btn--hard")
+        self.assertContains(r, "rep-flag-btn--improv")
+        self.assertNotContains(r, "rep-flag-btn--hard is-on")
+        self.assertNotContains(r, "rep-flag-btn--improv is-on")
+
+    def test_toggle_difficult_and_improv_independently(self):
+        self.client.login(username="flag-sax", password="x")
+        r = self.client.post(self.url, {"flag": "difficult", "value": "1", "next": f"/repertoire/morceau/{self.piece.slug}/"})
+        self.assertEqual(r.status_code, 302)
+        mark = MusicianPieceFlag.objects.get(user=self.musician, piece=self.piece)
+        self.assertTrue(mark.is_difficult)
+        self.assertFalse(mark.has_improv)
+
+        self.client.post(self.url, {"flag": "improv", "value": "1"})
+        mark.refresh_from_db()
+        self.assertTrue(mark.is_difficult)
+        self.assertTrue(mark.has_improv)
+
+        self.client.post(self.url, {"flag": "difficult", "value": "0"})
+        mark.refresh_from_db()
+        self.assertFalse(mark.is_difficult)
+        self.assertTrue(mark.has_improv)
+
+        self.client.post(self.url, {"flag": "improv", "value": "0"})
+        self.assertFalse(
+            MusicianPieceFlag.objects.filter(user=self.musician, piece=self.piece).exists()
+        )
+
+    def test_flags_are_personal_and_show_on_setlist(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from events.models import Event, EventType, Venue
+
+        MusicianPieceFlag.objects.create(
+            user=self.musician, piece=self.piece, is_difficult=True, has_improv=True
+        )
+        MusicianPieceFlag.objects.create(
+            user=self.other, piece=self.other_piece, is_difficult=True
+        )
+        venue = Venue.objects.create(nom="Salle Flags", ville="La Roche-sur-Yon")
+        concert = Event.objects.create(
+            titre="Bal flags",
+            type=EventType.objects.create(nom="Concert flags"),
+            venue=venue,
+            date_debut=timezone.now() + timedelta(days=10),
+            statut=Event.Statut.CONFIRME,
+        )
+        sl = Setlist.objects.create(title="Programme flags", event=concert, is_active=True)
+        SetlistItem.objects.create(setlist=sl, piece=self.piece, position=1)
+        SetlistItem.objects.create(setlist=sl, piece=self.other_piece, position=2)
+
+        self.client.login(username="flag-sax", password="x")
+        page = self.client.get(reverse("planning:event_detail", args=[concert.pk]))
+        self.assertContains(page, "rep-flag-btn--hard is-on")
+        self.assertContains(page, "rep-flag-btn--improv is-on")
+        self.assertContains(page, "Marquer Moanin comme difficile")
+        self.assertNotContains(page, "Retirer « difficile » pour Moanin")
+
+        listing = self.client.get(reverse("repertoire:list"))
+        self.assertContains(listing, "Difficile, à réviser en priorité")
+        self.assertContains(listing, "Impro à faire")
+
+        self.client.login(username="flag-tp", password="x")
+        other_page = self.client.get(reverse("planning:event_detail", args=[concert.pk]))
+        self.assertContains(other_page, "Retirer « difficile » pour Moanin")
+        self.assertNotContains(other_page, "Retirer « difficile » pour All of Me")
+        self.assertNotContains(other_page, "Retirer l’impro à faire pour All of Me")
+
+    def test_rejects_unpublished_and_unsafe_next(self):
+        secret = Piece.objects.create(title="Secret Chart", is_published=False)
+        self.client.login(username="flag-sax", password="x")
+        missing = self.client.post(
+            reverse("repertoire:piece_flags", args=[secret.slug]),
+            {"flag": "difficult"},
+        )
+        self.assertEqual(missing.status_code, 404)
+        r = self.client.post(self.url, {"flag": "difficult", "value": "1", "next": "https://evil.example/"})
+        self.assertRedirects(r, reverse("repertoire:detail", args=[self.piece.slug]))
+        self.assertTrue(
+            MusicianPieceFlag.objects.filter(
+                user=self.musician, piece=self.piece, is_difficult=True
+            ).exists()
+        )

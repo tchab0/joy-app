@@ -427,3 +427,66 @@ class SetlistItem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.position}. {self.piece.title}"
+
+
+class MusicianPieceFlag(models.Model):
+    """Repères personnels d’un musicien sur un morceau (non partagés)."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="piece_flags",
+        verbose_name="Musicien",
+    )
+    piece = models.ForeignKey(
+        Piece,
+        on_delete=models.CASCADE,
+        related_name="musician_flags",
+        verbose_name="Morceau",
+    )
+    is_difficult = models.BooleanField(
+        "Difficile",
+        default=False,
+        help_text="À réviser en priorité.",
+    )
+    has_improv = models.BooleanField(
+        "Impro",
+        default=False,
+        help_text="Impro à préparer.",
+    )
+    updated_at = models.DateTimeField("Mis à jour le", auto_now=True)
+
+    class Meta:
+        verbose_name = "repère musicien"
+        verbose_name_plural = "repères musiciens"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "piece"],
+                name="unique_musician_piece_flag",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        marks = []
+        if self.is_difficult:
+            marks.append("difficile")
+        if self.has_improv:
+            marks.append("impro")
+        return f"{self.user} — {self.piece} ({', '.join(marks) or 'aucun'})"
+
+
+def attach_piece_flags(user, pieces) -> None:
+    """Pose flag_difficult / flag_improv sur chaque morceau, pour cet utilisateur."""
+    pieces = [piece for piece in pieces if piece is not None]
+    if not getattr(user, "is_authenticated", False):
+        for piece in pieces:
+            piece.flag_difficult = False
+            piece.flag_improv = False
+        return
+    ids = {piece.pk for piece in pieces if piece.pk}
+    rows = MusicianPieceFlag.objects.filter(user=user, piece_id__in=ids)
+    by_id = {row.piece_id: row for row in rows}
+    for piece in pieces:
+        row = by_id.get(piece.pk)
+        piece.flag_difficult = bool(row and row.is_difficult)
+        piece.flag_improv = bool(row and row.has_improv)

@@ -178,12 +178,14 @@
       <span class="pl-setlist-fold__title">Setlist</span>
       <span class="pl-setlist-fold__meta">{{ setlist.title }} · {{ setlist_items|length }} morceau{{ setlist_items|length|pluralize:"x" }}</span>
     </summary>
+    <p class="rep-flags-legend"><span class="rep-flag rep-flag--hard" aria-hidden="true">!</span> difficile · <span class="rep-flag rep-flag--improv" aria-hidden="true">♪</span> impro — vos repères, visibles seulement par vous.</p>
     <ol class="pl-setlist">
       {% for item in setlist_items %}
       <li class="pl-setlist__item">
         <a class="pl-setlist__title" href="{% url 'repertoire:detail' item.piece.slug %}">
           {{ item.piece.title }}
         </a>
+        {% include "repertoire/_piece_flags.html" with piece=item.piece next_suffix="#setlist" %}
       </li>
       {% empty %}
       <li class="pl-empty">Setlist vide.</li>

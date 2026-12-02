@@ -40,6 +40,13 @@
     </select>
   </form>
 
+  <section class="rep-block" aria-label="Mes repères">
+    <h2>Mes repères</h2>
+    <p class="rep-muted" style="margin-bottom:.65rem">Visibles seulement par vous, sur les setlists.</p>
+    {% include "repertoire/_piece_flags.html" with piece=piece labeled=True %}
+    <p class="rep-muted" style="margin-top:.55rem">! à réviser en priorité · ♪ impro à préparer.</p>
+  </section>
+
   {% if piece.remarks %}
   <section class="rep-block" aria-label="Remarques">
     <h2>Remarques</h2>

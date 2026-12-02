@@ -1,4 +1,5 @@
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from events.models import Event, EventType, Venue
@@ -48,6 +49,25 @@ class RehearsalServicesTests(TestCase):
         self.assertEqual(plan.items.count(), 1)
         part = EventParticipation.objects.get(event=event, user=self.tit)
         self.assertEqual(part.status.code, "confirmed")
+
+    def test_setlist_shows_personal_piece_flags(self):
+        from repertoire.models import MusicianPieceFlag
+
+        MusicianPieceFlag.objects.create(
+            user=self.tit, piece=self.piece, is_difficult=True, has_improv=False
+        )
+        event, _plan = create_rehearsal(
+            titre="Répé repères",
+            venue=self.venue,
+            date_debut=timezone.now() + timezone.timedelta(days=4),
+            created_by=self.staff,
+            piece_ids=[self.piece.pk],
+        )
+        self.client.login(username="tit", password="x")
+        r = self.client.get(reverse("repetitions:detail", args=[event.pk]))
+        self.assertContains(r, "rep-flag-btn--hard is-on")
+        self.assertContains(r, "Marquer une impro à faire sur Blue Train")
+        self.assertNotContains(r, "rep-flag-btn--improv is-on")
 
     def test_absence_toggle(self):
         event, _ = create_rehearsal(

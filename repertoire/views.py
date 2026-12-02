@@ -23,6 +23,7 @@ from chat.services import (
     ensure_piece_room,
     notify_piece_chorus_update,
 )
+from core.safe_redirect import is_safe_local_path
 from planning.models import MusicianProfile
 from planning.views import PlanningStaffRequiredMixin
 from repertoire.booklet import (
@@ -41,7 +42,16 @@ from repertoire.forms import (
     SetlistDuplicateForm,
     SetlistForm,
 )
-from repertoire.models import Part, PartPoste, Piece, Setlist, SetlistItem, part_sort_order
+from repertoire.models import (
+    MusicianPieceFlag,
+    Part,
+    PartPoste,
+    Piece,
+    Setlist,
+    SetlistItem,
+    attach_piece_flags,
+    part_sort_order,
+)
 from repertoire.pdf_utils import (
     extract_pdf_pages_bytes,
     images_to_pdf_bytes,
@@ -181,6 +191,7 @@ class PieceListView(MusicianRequiredMixin, ListView):
                 piece.matching_part = part
         ctx["parts_by_piece"] = parts_by_piece
         attach_piece_chat_stats(ctx["pieces"], self.request.user)
+        attach_piece_flags(self.request.user, ctx["pieces"])
         return ctx
 
 
@@ -211,11 +222,57 @@ class PieceDetailView(MusicianRequiredMixin, DetailView):
         ctx["parts"] = filtered
         ctx["all_parts"] = parts
         ctx["is_planning_staff"] = self.request.user.is_staff or self.request.user.is_superuser
+        attach_piece_flags(self.request.user, [self.object])
         try:
             ctx["chat_room"] = self.object.chat_room
         except ObjectDoesNotExist:
             ctx["chat_room"] = None
         return ctx
+
+
+class PieceFlagsUpdateView(MusicianRequiredMixin, View):
+    """POST : coche ou décoche un repère personnel (difficile / impro)."""
+
+    def post(self, request, slug: str):
+        qs = Piece.objects.all()
+        if not (request.user.is_staff or request.user.is_superuser):
+            qs = qs.filter(is_published=True)
+        piece = get_object_or_404(qs, slug=slug)
+
+        existing = MusicianPieceFlag.objects.filter(
+            user=request.user, piece=piece
+        ).first()
+        difficult = bool(existing and existing.is_difficult)
+        improv = bool(existing and existing.has_improv)
+        flag = (request.POST.get("flag") or "").strip()
+        raw_value = (request.POST.get("value") or "").strip()
+        if flag in ("difficult", "improv") and raw_value in ("0", "1"):
+            desired = raw_value == "1"
+            if flag == "difficult":
+                difficult = desired
+            else:
+                improv = desired
+        elif flag == "difficult":
+            difficult = not difficult
+        elif flag == "improv":
+            improv = not improv
+        else:
+            difficult = request.POST.get("difficult") == "on"
+            improv = request.POST.get("improv") == "on"
+
+        if difficult or improv:
+            MusicianPieceFlag.objects.update_or_create(
+                user=request.user,
+                piece=piece,
+                defaults={"is_difficult": difficult, "has_improv": improv},
+            )
+        elif existing is not None:
+            existing.delete()
+
+        nxt = (request.POST.get("next") or "").strip()
+        if is_safe_local_path(nxt, request):
+            return redirect(nxt)
+        return redirect("repertoire:detail", slug=piece.slug)
 
 
 class PartDownloadView(MusicianRequiredMixin, View):

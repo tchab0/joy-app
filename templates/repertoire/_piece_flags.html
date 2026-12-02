@@ -1,0 +1,30 @@
+<div class="rep-flags{% if labeled %} rep-flags--labeled{% endif %}" role="group" aria-label="Repères pour {{ piece.title }}">
+  <form method="post" action="{% url 'repertoire:piece_flags' piece.slug %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}{{ next_suffix }}">
+    <input type="hidden" name="flag" value="difficult">
+    <input type="hidden" name="value" value="{% if piece.flag_difficult %}0{% else %}1{% endif %}">
+    <button type="submit"
+            class="rep-flag-btn rep-flag-btn--hard{% if piece.flag_difficult %} is-on{% endif %}"
+            aria-pressed="{{ piece.flag_difficult|yesno:'true,false' }}"
+            title="Difficile — à réviser en priorité"
+            aria-label="{% if piece.flag_difficult %}Retirer « difficile » pour {{ piece.title }}{% else %}Marquer {{ piece.title }} comme difficile, à réviser en priorité{% endif %}">
+      <span class="rep-flag rep-flag--hard" aria-hidden="true">!</span>
+      <span class="rep-flag-btn__label">Difficile</span>
+    </button>
+  </form>
+  <form method="post" action="{% url 'repertoire:piece_flags' piece.slug %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}{{ next_suffix }}">
+    <input type="hidden" name="flag" value="improv">
+    <input type="hidden" name="value" value="{% if piece.flag_improv %}0{% else %}1{% endif %}">
+    <button type="submit"
+            class="rep-flag-btn rep-flag-btn--improv{% if piece.flag_improv %} is-on{% endif %}"
+            aria-pressed="{{ piece.flag_improv|yesno:'true,false' }}"
+            title="Impro à faire"
+            aria-label="{% if piece.flag_improv %}Retirer l’impro à faire pour {{ piece.title }}{% else %}Marquer une impro à faire sur {{ piece.title }}{% endif %}">
+      <span class="rep-flag rep-flag--improv" aria-hidden="true">♪</span>
+      <span class="rep-flag-btn__label">Impro</span>
+    </button>
+  </form>
+</div>

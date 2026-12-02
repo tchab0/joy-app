@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from repertoire.models import Part, Piece, Setlist, SetlistItem
+from repertoire.models import MusicianPieceFlag, Part, Piece, Setlist, SetlistItem
 
 
 class PartInline(admin.TabularInline):
@@ -51,3 +51,11 @@ class SetlistAdmin(admin.ModelAdmin):
     search_fields = ("title",)
     autocomplete_fields = ("event", "created_by")
     inlines = [SetlistItemInline]
+
+
+@admin.register(MusicianPieceFlag)
+class MusicianPieceFlagAdmin(admin.ModelAdmin):
+    list_display = ("user", "piece", "is_difficult", "has_improv", "updated_at")
+    list_filter = ("is_difficult", "has_improv")
+    search_fields = ("user__username", "user__first_name", "user__last_name", "piece__title")
+    autocomplete_fields = ("user", "piece")

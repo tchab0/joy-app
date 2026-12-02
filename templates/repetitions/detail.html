@@ -5,6 +5,7 @@
 
 {% block extra_css %}
 {% include "planning/_styles.html" %}
+{% include "repertoire/_styles.html" %}
 <style>
   /* Compact notification landing: presence + roadmap in first viewport */
   .pl.rep-detail { padding-top: .85rem; padding-bottom: 3rem; }
@@ -58,7 +59,11 @@
     margin: .35rem 0 0; padding-left: 1.15rem;
   }
   .rep-roadmap li {
-    margin-bottom: .35rem; padding: .15rem 0; line-height: 1.35;
+    display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .4rem;
+    margin-bottom: .15rem; padding: .1rem 0; line-height: 1.35;
+  }
+  .rep-roadmap li > a {
+    min-height: 44px; display: inline-flex; align-items: center;
   }
   .rep-roadmap a {
     color: var(--accent); font-weight: 600; text-decoration: none;
@@ -175,11 +180,13 @@
     <p class="pl-row__meta" style="white-space:pre-wrap;margin:0 0 .35rem">{{ plan.notes }}</p>
     {% endif %}
     {% if items %}
+    <p class="rep-flags-legend"><span class="rep-flag rep-flag--hard" aria-hidden="true">!</span> difficile · <span class="rep-flag rep-flag--improv" aria-hidden="true">♪</span> impro — vos repères, visibles seulement par vous.</p>
     <ol>
       {% for item in items %}
       <li>
         <a href="{% url 'repertoire:detail' item.piece.slug %}">{{ item.piece.title }}</a>
         {% if item.note %}<span class="pl-row__meta"> — {{ item.note }}</span>{% endif %}
+        {% include "repertoire/_piece_flags.html" with piece=item.piece %}
       </li>
       {% endfor %}
     </ol>

@@ -171,6 +171,9 @@ class RehearsalDetailView(MusicianRequiredMixin, TemplateView):
         items = []
         if plan is not None:
             items = list(plan.items.select_related("piece").order_by("position", "id"))
+        from repertoire.models import attach_piece_flags
+
+        attach_piece_flags(user, [item.piece for item in items])
 
         absent = False
         if participation is not None:

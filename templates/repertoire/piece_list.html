@@ -81,6 +81,7 @@
       <div class="pl-row__main">
         <a class="pl-row__title" href="{% url 'repertoire:detail' piece.slug %}{% if selected_poste and selected_poste != 'all' %}?poste={{ selected_poste }}{% endif %}">
           {{ piece.title }}
+          {% include "repertoire/_piece_flag_signs.html" with piece=piece %}
           {% if piece.chorus_order %}
           <span class="rep-solo-dot"
                 title="Solos attribués"
