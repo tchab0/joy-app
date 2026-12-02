@@ -640,6 +640,52 @@
   .rep-builder__item.is-premiere {
     background: rgba(var(--accent-rgb), .08);
   }
+  .pl-setlist__preview { flex: 0 0 auto; }
+  .pl-setlist-pdf {
+    display: flex; flex-direction: column; align-items: stretch; gap: .65rem;
+    color: var(--text);
+  }
+  .pl-setlist-pdf__back,
+  .pl-setlist-pdf__download,
+  .pl-setlist-pdf__nav .pl-btn {
+    min-height: 44px;
+    display: inline-flex; align-items: center; justify-content: center;
+    text-decoration: none;
+  }
+  .pl-setlist-pdf__back { width: 100%; justify-content: flex-start; }
+  .pl-setlist-pdf__title {
+    margin: 0;
+    font-family: var(--font-d);
+    font-size: 1.2rem;
+    line-height: 1.3;
+    color: var(--text);
+  }
+  .pl-setlist-pdf__poste-label {
+    display: flex; flex-direction: column; gap: .3rem;
+    font-size: .8rem; font-weight: 600; color: var(--text);
+  }
+  .pl-setlist-pdf__poste { width: 100%; min-height: 44px; }
+  .pl-setlist-pdf__poste-name {
+    margin: 0; color: var(--muted); font-size: .85rem;
+  }
+  .pl-setlist-pdf__frame {
+    width: 100%;
+    height: 70vh;
+    min-height: 18rem;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--bg);
+  }
+  .pl-setlist-pdf__hint {
+    margin: 0; color: var(--text); font-size: .9rem; line-height: 1.4;
+  }
+  .pl-setlist-pdf__hint a { color: var(--accent); font-weight: 600; }
+  .pl-setlist-pdf__nav {
+    display: flex; flex-direction: column; gap: .5rem;
+  }
+  .pl-setlist-pdf__nav .pl-btn { width: 100%; }
+  .pl-setlist-pdf__nav .pl-btn:disabled { opacity: .45; }
+  .pl-setlist-fold__body { margin-bottom: .75rem; }
 
   @media (min-width: 800px) {
     .rep-builder {
@@ -652,6 +698,10 @@
       max-height: min(70vh, 36rem);
     }
     .rep-split__preview img { max-width: 36rem; }
+    .pl-setlist-pdf__frame { height: 75vh; }
+    .pl-setlist-pdf__back { width: auto; align-self: flex-start; }
+    .pl-setlist-pdf__nav { flex-direction: row; }
+    .pl-setlist-pdf__nav .pl-btn { width: auto; flex: 1; }
     .rep-split__thumb { width: 5.25rem; }
   }
 </style>

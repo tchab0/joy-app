@@ -82,6 +82,61 @@ def _user_default_poste(user) -> str:
     return postes[0] if postes else ""
 
 
+def attach_setlist_pdf_previews(items, user, participation=None) -> None:
+    """Annote chaque morceau de setlist avec les PDF ouvrables sur la page.
+
+    ``item.pdf_preview_json`` est un JSON (ou chaîne vide) :
+    pieceId, title, defaultId (poste du musicien sur l’événement, sinon
+    son poste de profil, sinon la première partition), parts[].
+    Les morceaux non publiés restent masqués hors staff.
+    """
+    import json
+
+    is_staff = bool(getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
+    preferred: list[str] = []
+    poste = getattr(participation, "poste", "") if participation is not None else ""
+    if poste:
+        preferred.append(poste)
+    for code in _user_postes(user):
+        if code not in preferred:
+            preferred.append(code)
+
+    for item in items:
+        piece = item.piece
+        item.pdf_preview_json = ""
+        if not piece.is_published and not is_staff:
+            continue
+        parts_payload = []
+        poste_ids: dict[str, int] = {}
+        for part in piece.parts.all():
+            if not part.file:
+                continue
+            url = reverse("repertoire:part_pdf", args=[part.pk])
+            parts_payload.append(
+                {
+                    "id": part.pk,
+                    "label": part.get_poste_display(),
+                    "previewUrl": f"{url}?inline=1",
+                    "downloadUrl": url,
+                }
+            )
+            poste_ids[part.poste] = part.pk
+        if not parts_payload:
+            continue
+        default_id = next((poste_ids[code] for code in preferred if code in poste_ids), None)
+        if default_id is None:
+            default_id = parts_payload[0]["id"]
+        item.pdf_preview_json = json.dumps(
+            {
+                "pieceId": piece.pk,
+                "title": piece.title,
+                "defaultId": default_id,
+                "parts": parts_payload,
+            },
+            ensure_ascii=False,
+        )
+
+
 def _poste_filter_choices(user) -> list[tuple[str, str]]:
     """Postes du musicien en tête, puis le reste de l’orchestre."""
     labels = dict(PartPoste.choices)

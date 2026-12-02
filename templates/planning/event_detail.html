@@ -173,7 +173,9 @@
   </section>
 
   {% if setlist %}
-  <details id="setlist" class="pl-section pl-setlist-fold" style="margin-top:1.25rem">
+  <details id="setlist" class="pl-section pl-setlist-fold" style="margin-top:1.25rem"
+           x-data="setlistPdfPreview()"
+           @keydown.escape.window="preview && closePreview()">
     <summary class="pl-setlist-fold__summary">
       <span class="pl-setlist-fold__title">Setlist</span>
       <span class="pl-setlist-fold__meta">{{ setlist.title }} · {{ setlist_items|length }} morceau{{ setlist_items|length|pluralize:"x" }}</span>
@@ -181,6 +183,7 @@
       <span class="pl-setlist-fold__meta pl-setlist-fold__meta--premiere">{{ first_time_piece_ids|length }} première{{ first_time_piece_ids|length|pluralize }}</span>
       {% endif %}
     </summary>
+    <div class="pl-setlist-fold__body" x-show="!preview" x-ref="list">
     <p class="rep-flags-legend"><span class="rep-flag rep-flag--hard" aria-hidden="true">!</span> difficile · <span class="rep-flag rep-flag--improv" aria-hidden="true">♪</span> impro — vos repères, visibles seulement par vous.</p>
     {% if first_time_piece_ids %}
     <p class="pl-setlist__legend"><span class="pl-setlist__premiere">1re fois</span> morceau qui n’a encore figuré dans aucune setlist antérieure.</p>
@@ -193,6 +196,21 @@
         </a>
         {% if item.piece_id in first_time_piece_ids %}
         <span class="pl-setlist__premiere" aria-label="Première fois dans une setlist">1re fois</span>
+        {% endif %}
+        {% if item.pdf_preview_json %}
+        <button type="button"
+                class="pl-btn pl-btn--icon pl-setlist__preview"
+                data-setlist-pdf
+                data-preview="{{ item.pdf_preview_json }}"
+                @click="openPreview($el)"
+                title="Aperçu"
+                aria-label="Aperçu PDF — {{ item.piece.title }}">
+          <svg class="rep-pdf-preview__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+                  d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/>
+            <circle cx="12" cy="12" r="2.75" stroke="currentColor" stroke-width="1.75"/>
+          </svg>
+        </button>
         {% endif %}
         {% include "repertoire/_piece_flags.html" with piece=item.piece next_suffix="#setlist" %}
       </li>
@@ -208,6 +226,36 @@
       <a class="pl-btn pl-btn--staff" href="{% url 'repertoire:staff_setlist_edit' setlist.pk %}" style="min-height:44px">Modifier la setlist</a>
     </p>
     {% endif %}
+    </div>
+    <div class="pl-setlist-pdf" id="setlist-pdf-viewer" x-show="preview" x-cloak x-ref="viewer">
+      <button type="button" class="pl-btn pl-setlist-pdf__back" x-ref="back" @click="closePreview()">
+        ← Retour à la setlist
+      </button>
+      <p class="pl-setlist-pdf__title" x-text="preview ? preview.title : ''"></p>
+      <label class="pl-setlist-pdf__poste-label" x-show="preview && preview.parts.length > 1">
+        Poste
+        <select class="pl-input pl-setlist-pdf__poste" x-model.number="partId">
+          <template x-for="p in (preview ? preview.parts : [])" :key="p.id">
+            <option :value="p.id" x-text="p.label"></option>
+          </template>
+        </select>
+      </label>
+      <p class="pl-setlist-pdf__poste-name" x-show="part && (!preview || preview.parts.length === 1)" x-text="part ? part.label : ''"></p>
+      <iframe class="pl-setlist-pdf__frame"
+              x-show="part && canPreview"
+              :src="frameSrc"
+              :title="preview ? ('Partition — ' + preview.title) : 'Partition'"></iframe>
+      <p class="pl-setlist-pdf__hint" x-show="part && !canPreview" x-cloak>
+        Sur cet appareil, l’aperçu intégré est peu fiable.
+        <a :href="part ? part.previewUrl : '#'">Ouvrir le PDF</a>,
+        puis le retour du navigateur ramène à la setlist.
+      </p>
+      <a class="pl-btn pl-setlist-pdf__download" :href="part ? part.downloadUrl : '#'">Télécharger</a>
+      <div class="pl-setlist-pdf__nav" x-show="neighborCount > 1">
+        <button type="button" class="pl-btn" @click="step(-1)" :disabled="!hasPrev">Morceau précédent</button>
+        <button type="button" class="pl-btn" @click="step(1)" :disabled="!hasNext">Morceau suivant</button>
+      </div>
+    </div>
   </details>
   {% elif is_planning_staff %}
   <section class="pl-section pl-staff" style="margin-top:1.25rem">
@@ -362,5 +410,79 @@
   var el = document.getElementById("setlist");
   if (el && location.hash === "#setlist") el.open = true;
 })();
+window.setlistPdfPreview = function () {
+  return {
+    preview: null,
+    partId: null,
+    canPreview: true,
+    init() {
+      var ua = navigator.userAgent || "";
+      var ios = /iPad|iPhone|iPod/.test(ua)
+        || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      this.canPreview = !ios;
+    },
+    get part() {
+      if (!this.preview || !this.preview.parts) return null;
+      var id = Number(this.partId);
+      return this.preview.parts.find(function (p) { return p.id === id; })
+        || this.preview.parts[0]
+        || null;
+    },
+    get frameSrc() {
+      if (!this.canPreview || !this.part) return "about:blank";
+      return this.part.previewUrl;
+    },
+    payloads() {
+      return Array.prototype.map.call(
+        this.$root.querySelectorAll("[data-setlist-pdf]"),
+        function (el) {
+          try { return JSON.parse(el.dataset.preview); } catch (e) { return null; }
+        }
+      ).filter(Boolean);
+    },
+    indexOfCurrent() {
+      if (!this.preview) return -1;
+      var id = this.preview.pieceId;
+      return this.payloads().findIndex(function (p) { return p.pieceId === id; });
+    },
+    get neighborCount() { return this.payloads().length; },
+    get hasPrev() { return this.indexOfCurrent() > 0; },
+    get hasNext() {
+      var i = this.indexOfCurrent();
+      return i >= 0 && i < this.payloads().length - 1;
+    },
+    openPreview(el) {
+      var data;
+      try { data = JSON.parse(el.dataset.preview); } catch (e) { return; }
+      if (!data || !data.parts || !data.parts.length) return;
+      this.preview = data;
+      this.partId = data.defaultId;
+      var self = this;
+      this.$nextTick(function () {
+        if (self.$refs.back) self.$refs.back.focus();
+        if (self.$refs.viewer && self.$refs.viewer.scrollIntoView) {
+          self.$refs.viewer.scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }
+      });
+    },
+    closePreview() {
+      this.preview = null;
+      this.partId = null;
+      var self = this;
+      this.$nextTick(function () {
+        if (self.$refs.list && self.$refs.list.scrollIntoView) {
+          self.$refs.list.scrollIntoView({ block: "nearest" });
+        }
+      });
+    },
+    step(delta) {
+      var all = this.payloads();
+      var next = all[this.indexOfCurrent() + delta];
+      if (!next) return;
+      this.preview = next;
+      this.partId = next.defaultId;
+    },
+  };
+};
 </script>
 {% endblock %}

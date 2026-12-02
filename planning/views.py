@@ -1059,8 +1059,10 @@ class EventDetailView(MusicianRequiredMixin, TemplateView):
 
             first_time_ids = first_time_piece_ids(setlist)
         from repertoire.models import attach_piece_flags
+        from repertoire.views import attach_setlist_pdf_previews
 
         attach_piece_flags(user, [item.piece for item in setlist_items])
+        attach_setlist_pdf_previews(setlist_items, user, participation)
         roadmap = get_roadmap(event)
         attach_calendar_summaries([event])
         draft_proposal = draft_proposal_for_event(event)
@@ -1124,7 +1126,7 @@ def _active_setlist_for_event(event):
     return (
         Setlist.objects.filter(event=event, is_active=True)
         .select_related("event")
-        .prefetch_related("items__piece")
+        .prefetch_related("items__piece__parts")
         .order_by("-updated_at")
         .first()
     )

@@ -3142,6 +3142,78 @@ class MaybeRemindTests(PlanningBaseTestCase):
         self.assertIn("pl-setlist__item--premiere", body)
         self.assertEqual(r.context["first_time_piece_ids"], {fresh.pk})
 
+    def test_event_setlist_pdf_preview_stays_on_page(self):
+        import tempfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+
+        from repertoire.models import Part, PartPoste, Piece, Setlist, SetlistItem
+
+        media = tempfile.mkdtemp()
+        with override_settings(MEDIA_ROOT=media):
+            concert_type = EventType.objects.create(nom="Concert pdf setlist")
+            concert = Event.objects.create(
+                titre="Bal pdf",
+                type=concert_type,
+                venue=self.venue,
+                date_debut=timezone.now() + timedelta(days=9),
+                statut=Event.Statut.CONFIRME,
+                public=False,
+            )
+            from planning.services import invite_musician_to_event
+
+            invite_musician_to_event(concert, self.musician, send_notification=False)
+            piece = Piece.objects.create(title="In a Mellotone", is_published=True)
+            hidden = Piece.objects.create(title="Secret Chart", is_published=False)
+            trumpet = Part.objects.create(
+                piece=piece,
+                poste=PartPoste.TROMPETTE_1,
+                file=SimpleUploadedFile(
+                    "tp.pdf", b"%PDF-1.4\n%", content_type="application/pdf"
+                ),
+            )
+            bass = Part.objects.create(
+                piece=piece,
+                poste=PartPoste.BASSE,
+                file=SimpleUploadedFile(
+                    "bs.pdf", b"%PDF-1.4\n%", content_type="application/pdf"
+                ),
+            )
+            secret = Part.objects.create(
+                piece=hidden,
+                poste=PartPoste.TROMPETTE_1,
+                file=SimpleUploadedFile(
+                    "sec.pdf", b"%PDF-1.4\n%", content_type="application/pdf"
+                ),
+            )
+            sl = Setlist.objects.create(title="Programme pdf", event=concert, is_active=True)
+            SetlistItem.objects.create(setlist=sl, piece=piece, position=1)
+            SetlistItem.objects.create(setlist=sl, piece=hidden, position=2)
+
+            self.client.login(username="musi", password="pass12345")
+            r = self.client.get(reverse("planning:event_detail", args=[concert.pk]))
+            self.assertEqual(r.status_code, 200)
+            body = r.content.decode()
+            self.assertIn("Aperçu PDF — In a Mellotone", body)
+            self.assertIn("Retour à la setlist", body)
+            self.assertIn(reverse("repertoire:part_pdf", args=[trumpet.pk]) + "?inline=1", body)
+            self.assertIn(reverse("repertoire:part_pdf", args=[bass.pk]), body)
+            self.assertIn(f'"defaultId": {trumpet.pk}', body.replace("&quot;", '"'))
+            self.assertNotIn(reverse("repertoire:part_pdf", args=[secret.pk]), body)
+            self.assertIn("<button", body[body.find("data-setlist-pdf") - 180 : body.find("data-setlist-pdf")])
+            self.assertNotIn(
+                'target="_blank"',
+                body[body.find("data-setlist-pdf") - 220 : body.find("data-setlist-pdf") + 80],
+            )
+
+            self.client.login(username="staff1", password="pass12345")
+            staff = self.client.get(reverse("planning:event_detail", args=[concert.pk]))
+            self.assertEqual(staff.status_code, 200)
+            self.assertContains(
+                staff, reverse("repertoire:part_pdf", args=[secret.pk]) + "?inline=1"
+            )
+
 
 class ActionNotifyVisibilityTests(PlanningBaseTestCase):
     """Titres / corps des notifs sondage et événement confirmé."""
