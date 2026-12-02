@@ -51,6 +51,8 @@ from repertoire.models import (
     SetlistItem,
     attach_piece_flags,
     part_sort_order,
+    piece_ids_seen_in_earlier_setlists,
+    setlist_play_moment,
 )
 from repertoire.pdf_utils import (
     extract_pdf_pages_bytes,
@@ -695,19 +697,75 @@ def _parse_setlist_notes(request, piece_ids: list[int]) -> dict[int, str]:
     return notes
 
 
-def _setlist_builder_context(setlist: Setlist | None) -> dict:
-    pieces = list(Piece.objects.order_by("title").values("id", "title"))
+def _builder_event(setlist: Setlist | None, form):
+    """Événement de référence pour le badge « Première fois » (formulaire en cours)."""
+    if form.is_bound:
+        raw = form.data.get("event")
+        if not raw:
+            return None
+        from events.models import Event
+
+        return Event.objects.filter(pk=raw).first()
+    if setlist is not None and setlist.event_id:
+        return setlist.event
+    return form.initial.get("event")
+
+
+def _setlist_builder_context(setlist: Setlist | None, form) -> dict:
+    event = _builder_event(setlist, form)
+    if event is not None and getattr(event, "date_debut", None):
+        moment = event.date_debut
+    elif setlist is not None and setlist.pk:
+        moment = setlist_play_moment(setlist)
+    else:
+        moment = timezone.now()
+    seen = piece_ids_seen_in_earlier_setlists(
+        moment,
+        exclude_setlist_id=setlist.pk if setlist is not None and setlist.pk else None,
+    )
+    pieces = [
+        {
+            "id": row["id"],
+            "title": row["title"],
+            "first_time": row["id"] not in seen,
+        }
+        for row in Piece.objects.order_by("title").values("id", "title")
+    ]
+    by_id = {row["id"]: row for row in pieces}
     selected: list[dict] = []
-    if setlist is not None:
+    if setlist is not None and setlist.pk:
         selected = [
             {
                 "id": item.piece_id,
                 "title": item.piece.title,
                 "note": item.note,
+                "first_time": item.piece_id not in seen,
             }
             for item in setlist.items.select_related("piece").order_by("position", "id")
         ]
-    return {"builder_pieces": pieces, "builder_selected": selected}
+    return {
+        "builder_pieces": pieces,
+        "builder_selected": selected,
+        "builder_piece_by_id": by_id,
+    }
+
+
+def _selected_rows_from_post(piece_ids, notes, pieces_by_id) -> list[dict]:
+    notes = notes or {}
+    rows = []
+    for pid in piece_ids:
+        meta = pieces_by_id.get(pid)
+        if meta is None:
+            continue
+        rows.append(
+            {
+                "id": pid,
+                "title": meta["title"],
+                "note": notes.get(pid, ""),
+                "first_time": meta["first_time"],
+            }
+        )
+    return rows
 
 
 class StaffSetlistListView(PlanningStaffRequiredMixin, ListView):
@@ -756,22 +814,14 @@ class StaffSetlistCreateView(PlanningStaffRequiredMixin, View):
             "form": form,
             "setlist": setlist,
             "is_planning_staff": True,
-            **_setlist_builder_context(setlist),
+            **_setlist_builder_context(setlist, form),
         }
         if piece_ids is not None:
-            titles = {
-                p["id"]: p["title"] for p in ctx["builder_pieces"]
-            }
-            notes = notes or {}
-            ctx["builder_selected"] = [
-                {
-                    "id": pid,
-                    "title": titles.get(pid, f"#{pid}"),
-                    "note": notes.get(pid, ""),
-                }
-                for pid in piece_ids
-                if pid in titles
-            ]
+            ctx["builder_selected"] = _selected_rows_from_post(
+                piece_ids, notes, ctx.pop("builder_piece_by_id")
+            )
+        else:
+            ctx.pop("builder_piece_by_id", None)
         return TemplateResponse(request, self.template_name, ctx)
 
 
@@ -832,20 +882,14 @@ class StaffSetlistEditView(PlanningStaffRequiredMixin, View):
             ),
             "is_planning_staff": True,
             "booklet_postes": list(PartPoste.choices),
-            **_setlist_builder_context(setlist),
+            **_setlist_builder_context(setlist, form),
         }
         if piece_ids is not None:
-            titles = {p["id"]: p["title"] for p in ctx["builder_pieces"]}
-            notes = notes or {}
-            ctx["builder_selected"] = [
-                {
-                    "id": pid,
-                    "title": titles.get(pid, f"#{pid}"),
-                    "note": notes.get(pid, ""),
-                }
-                for pid in piece_ids
-                if pid in titles
-            ]
+            ctx["builder_selected"] = _selected_rows_from_post(
+                piece_ids, notes, ctx.pop("builder_piece_by_id")
+            )
+        else:
+            ctx.pop("builder_piece_by_id", None)
         return TemplateResponse(request, self.template_name, ctx)
 
 

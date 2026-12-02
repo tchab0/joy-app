@@ -284,6 +284,98 @@ class SetlistTests(TestCase):
         self.assertEqual(sl.event_id, event.pk)
         self.assertTrue(sl.is_active)
 
+    def test_first_time_pieces_follow_setlist_chronology(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from events.models import Event, EventType, Venue
+
+        from repertoire.models import first_time_piece_ids
+
+        venue = Venue.objects.create(nom="Salle Première", ville="La Roche-sur-Yon")
+        et = EventType.objects.create(nom="Concert première")
+        earlier = timezone.now() - timedelta(days=30)
+        later = timezone.now() + timedelta(days=30)
+        event_early = Event.objects.create(
+            titre="Concert ancien", type=et, venue=venue, date_debut=earlier
+        )
+        event_late = Event.objects.create(
+            titre="Concert à venir", type=et, venue=venue, date_debut=later
+        )
+        known = Piece.objects.create(title="Satin Doll", is_published=True)
+        fresh = Piece.objects.create(title="Tout neuf", is_published=True)
+        again = Piece.objects.create(title="Déjà joué", is_published=True)
+
+        past = Setlist.objects.create(title="Passé", event=event_early, is_active=True)
+        SetlistItem.objects.create(setlist=past, piece=known, position=1)
+        SetlistItem.objects.create(setlist=past, piece=again, position=2)
+
+        upcoming = Setlist.objects.create(title="À venir", event=event_late, is_active=True)
+        SetlistItem.objects.create(setlist=upcoming, piece=known, position=1)
+        SetlistItem.objects.create(setlist=upcoming, piece=fresh, position=2)
+        SetlistItem.objects.create(setlist=upcoming, piece=again, position=3)
+
+        self.assertEqual(first_time_piece_ids(past), {known.pk, again.pk})
+        self.assertEqual(first_time_piece_ids(upcoming), {fresh.pk})
+
+        # Une autre setlist du même concert n’est pas « antérieure ».
+        sibling = Setlist.objects.create(title="Variante", event=event_late, is_active=False)
+        SetlistItem.objects.create(setlist=sibling, piece=fresh, position=1)
+        self.assertIn(fresh.pk, first_time_piece_ids(sibling))
+        self.assertEqual(first_time_piece_ids(upcoming), {fresh.pk})
+
+        # Un brouillon créé avant le concert compte comme setlist antérieure.
+        draft = Setlist.objects.create(title="Brouillon")
+        SetlistItem.objects.create(setlist=draft, piece=fresh, position=1)
+        Setlist.objects.filter(pk=draft.pk).update(
+            created_at=later - timedelta(days=2)
+        )
+        draft.refresh_from_db()
+        self.assertEqual(first_time_piece_ids(draft), {fresh.pk})
+        self.assertEqual(first_time_piece_ids(upcoming), set())
+
+    def test_staff_edit_marks_first_time_pieces(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from events.models import Event, EventType, Venue
+
+        staff = User.objects.create_user(
+            username="setlist-premiere", password="x", is_staff=True
+        )
+        venue = Venue.objects.create(nom="Salle Badge", ville="La Roche-sur-Yon")
+        et = EventType.objects.create(nom="Concert badge")
+        past_event = Event.objects.create(
+            titre="Déjà",
+            type=et,
+            venue=venue,
+            date_debut=timezone.now() - timedelta(days=10),
+        )
+        next_event = Event.objects.create(
+            titre="Prochain",
+            type=et,
+            venue=venue,
+            date_debut=timezone.now() + timedelta(days=10),
+        )
+        known = Piece.objects.create(title="Blue Bossa", is_published=True)
+        fresh = Piece.objects.create(title="Première ligne", is_published=True)
+        past = Setlist.objects.create(title="Ancienne", event=past_event)
+        SetlistItem.objects.create(setlist=past, piece=known, position=1)
+        current = Setlist.objects.create(title="Nouvelle", event=next_event)
+        SetlistItem.objects.create(setlist=current, piece=known, position=1)
+        SetlistItem.objects.create(setlist=current, piece=fresh, position=2)
+
+        self.client.login(username="setlist-premiere", password="x")
+        r = self.client.get(reverse("repertoire:staff_setlist_edit", args=[current.pk]))
+        self.assertEqual(r.status_code, 200)
+        selected = {row["id"]: row for row in r.context["builder_selected"]}
+        self.assertFalse(selected[known.pk]["first_time"])
+        self.assertTrue(selected[fresh.pk]["first_time"])
+        self.assertContains(r, "1re fois")
+        self.assertContains(r, "toute setlist antérieure")
+
 
 @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
 class MusicianViewsTests(TestCase):

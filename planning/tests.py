@@ -3097,6 +3097,51 @@ class MaybeRemindTests(PlanningBaseTestCase):
         self.assertContains(r, "Livret PDF")
         self.assertContains(r, reverse("repertoire:setlist_poste_pdf", args=[sl.pk]))
 
+    def test_event_setlist_highlights_first_time_pieces(self):
+        from repertoire.models import Piece, Setlist, SetlistItem
+
+        concert_type = EventType.objects.create(nom="Concert première fois")
+        past = Event.objects.create(
+            titre="Concert passé",
+            type=concert_type,
+            venue=self.venue,
+            date_debut=timezone.now() - timedelta(days=40),
+            statut=Event.Statut.CONFIRME,
+            public=False,
+        )
+        concert = Event.objects.create(
+            titre="Concert neuf",
+            type=concert_type,
+            venue=self.venue,
+            date_debut=timezone.now() + timedelta(days=12),
+            statut=Event.Statut.CONFIRME,
+            public=False,
+        )
+        from planning.services import invite_musician_to_event
+
+        invite_musician_to_event(concert, self.musician, send_notification=False)
+        known = Piece.objects.create(title="Satin Doll", is_published=True)
+        fresh = Piece.objects.create(title="Morceau Inédit", is_published=True)
+        old = Setlist.objects.create(title="Ancien programme", event=past, is_active=True)
+        SetlistItem.objects.create(setlist=old, piece=known, position=1)
+        sl = Setlist.objects.create(title="Programme neuf", event=concert, is_active=True)
+        SetlistItem.objects.create(setlist=sl, piece=known, position=1)
+        SetlistItem.objects.create(setlist=sl, piece=fresh, position=2)
+
+        self.client.login(username="musi", password="pass12345")
+        r = self.client.get(reverse("planning:event_detail", args=[concert.pk]))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "1 première")
+        body = r.content.decode()
+        known_at = body.find("Satin Doll")
+        fresh_at = body.find("Morceau Inédit")
+        badge_at = body.find('aria-label="Première fois dans une setlist"')
+        self.assertLess(known_at, fresh_at)
+        self.assertLess(fresh_at, badge_at)
+        self.assertEqual(body.count('aria-label="Première fois dans une setlist"'), 1)
+        self.assertIn("pl-setlist__item--premiere", body)
+        self.assertEqual(r.context["first_time_piece_ids"], {fresh.pk})
+
 
 class ActionNotifyVisibilityTests(PlanningBaseTestCase):
     """Titres / corps des notifs sondage et événement confirmé."""

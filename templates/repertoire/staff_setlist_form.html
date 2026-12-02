@@ -93,6 +93,7 @@
           <span class="rep-muted" x-text="selected.length + ' morceau' + (selected.length !== 1 ? 'x' : '')"></span>
         </div>
         <p class="rep-builder__hint rep-muted">Déposez ici · glissez pour réordonner</p>
+        <p class="rep-builder__hint rep-muted">« 1re fois » : morceau absent de toute setlist antérieure.</p>
 
         <ul class="rep-builder__list rep-builder__list--set"
             :class="{ 'is-drag-over': dropTarget === 'set' }"
@@ -101,7 +102,7 @@
             @dragleave="onSetDragLeave($event)">
           <template x-for="(item, index) in selected" :key="item.id">
             <li class="rep-builder__item rep-builder__item--set"
-                :class="{ 'is-dragging': dragKind === 'set' && dragIndex === index }"
+                :class="{ 'is-dragging': dragKind === 'set' && dragIndex === index, 'is-premiere': item.firstTime }"
                 draggable="true"
                 @dragstart="onSetDragStart($event, index)"
                 @dragover.prevent="onSetItemDragOver($event, index)"
@@ -110,7 +111,10 @@
               <span class="rep-builder__pos" x-text="index + 1"></span>
               <span class="rep-builder__handle" aria-hidden="true">⋮⋮</span>
               <div class="rep-builder__body">
-                <span class="rep-builder__title" x-text="item.title"></span>
+                <span class="rep-builder__titleline">
+                  <span class="rep-builder__title" x-text="item.title"></span>
+                  <span class="rep-builder__premiere" x-show="item.firstTime" x-cloak>1re fois</span>
+                </span>
                 <input class="pl-input rep-builder__note" type="text"
                        placeholder="Note (optionnel)"
                        x-model="item.note"
@@ -178,11 +182,12 @@
     const initialPieces = readJson('builder-pieces-data', []);
     const initialSelected = readJson('builder-selected-data', []);
     return {
-      pieces: initialPieces.map(p => ({ id: p.id, title: p.title })),
+      pieces: initialPieces.map(p => ({ id: p.id, title: p.title, firstTime: !!p.first_time })),
       selected: initialSelected.map(p => ({
         id: p.id,
         title: p.title,
         note: p.note || '',
+        firstTime: !!p.first_time,
       })),
       query: '',
       letter: '',
@@ -223,7 +228,7 @@
 
       addPiece(piece) {
         if (this.selectedIds.has(piece.id)) return;
-        this.selected.push({ id: piece.id, title: piece.title, note: '' });
+        this.selected.push({ id: piece.id, title: piece.title, note: '', firstTime: !!piece.firstTime });
       },
 
       removeAt(index) {
@@ -281,6 +286,7 @@
               id: this.dragPiece.id,
               title: this.dragPiece.title,
               note: '',
+              firstTime: !!this.dragPiece.firstTime,
             });
           }
         }

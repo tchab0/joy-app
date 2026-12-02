@@ -177,14 +177,23 @@
     <summary class="pl-setlist-fold__summary">
       <span class="pl-setlist-fold__title">Setlist</span>
       <span class="pl-setlist-fold__meta">{{ setlist.title }} · {{ setlist_items|length }} morceau{{ setlist_items|length|pluralize:"x" }}</span>
+      {% if first_time_piece_ids %}
+      <span class="pl-setlist-fold__meta pl-setlist-fold__meta--premiere">{{ first_time_piece_ids|length }} première{{ first_time_piece_ids|length|pluralize }}</span>
+      {% endif %}
     </summary>
     <p class="rep-flags-legend"><span class="rep-flag rep-flag--hard" aria-hidden="true">!</span> difficile · <span class="rep-flag rep-flag--improv" aria-hidden="true">♪</span> impro — vos repères, visibles seulement par vous.</p>
+    {% if first_time_piece_ids %}
+    <p class="pl-setlist__legend"><span class="pl-setlist__premiere">1re fois</span> morceau qui n’a encore figuré dans aucune setlist antérieure.</p>
+    {% endif %}
     <ol class="pl-setlist">
       {% for item in setlist_items %}
-      <li class="pl-setlist__item">
+      <li class="pl-setlist__item{% if item.piece_id in first_time_piece_ids %} pl-setlist__item--premiere{% endif %}">
         <a class="pl-setlist__title" href="{% url 'repertoire:detail' item.piece.slug %}">
           {{ item.piece.title }}
         </a>
+        {% if item.piece_id in first_time_piece_ids %}
+        <span class="pl-setlist__premiere" aria-label="Première fois dans une setlist">1re fois</span>
+        {% endif %}
         {% include "repertoire/_piece_flags.html" with piece=item.piece next_suffix="#setlist" %}
       </li>
       {% empty %}

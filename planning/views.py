@@ -1053,6 +1053,11 @@ class EventDetailView(MusicianRequiredMixin, TemplateView):
             )
 
         setlist_items = list(setlist.items.all()) if setlist else []
+        first_time_ids: set[int] = set()
+        if setlist is not None and setlist_items:
+            from repertoire.models import first_time_piece_ids
+
+            first_time_ids = first_time_piece_ids(setlist)
         from repertoire.models import attach_piece_flags
 
         attach_piece_flags(user, [item.piece for item in setlist_items])
@@ -1103,6 +1108,7 @@ class EventDetailView(MusicianRequiredMixin, TemplateView):
                 "is_planning_staff": is_staff,
                 "setlist": setlist,
                 "setlist_items": setlist_items,
+                "first_time_piece_ids": first_time_ids,
                 "booklet_postes": booklet_postes,
                 "booklet_poste": booklet_poste,
                 "attachable_setlists": attachable_setlists,
@@ -1117,6 +1123,7 @@ def _active_setlist_for_event(event):
 
     return (
         Setlist.objects.filter(event=event, is_active=True)
+        .select_related("event")
         .prefetch_related("items__piece")
         .order_by("-updated_at")
         .first()

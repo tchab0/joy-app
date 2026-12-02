@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlparse
 
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -427,6 +428,41 @@ class SetlistItem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.position}. {self.piece.title}"
+
+
+def setlist_play_moment(setlist: Setlist):
+    """Date à laquelle la setlist est jouée : début de l’événement, sinon création."""
+    event = setlist.event if setlist.event_id else None
+    if event is not None and event.date_debut:
+        return event.date_debut
+    return setlist.created_at
+
+
+def piece_ids_seen_in_earlier_setlists(moment, *, exclude_setlist_id: int | None = None) -> set[int]:
+    """Morceaux déjà présents dans une setlist strictement antérieure à `moment`.
+
+    L’antériorité suit la date de l’événement, ou la date de création si la
+    setlist n’est liée à aucun événement. Une autre setlist du même événement
+    (même date) ne compte pas comme antérieure.
+    """
+    qs = SetlistItem.objects.annotate(
+        played_at=Coalesce("setlist__event__date_debut", "setlist__created_at")
+    ).filter(played_at__lt=moment)
+    if exclude_setlist_id:
+        qs = qs.exclude(setlist_id=exclude_setlist_id)
+    return set(qs.values_list("piece_id", flat=True))
+
+
+def first_time_piece_ids(setlist: Setlist) -> set[int]:
+    """Morceaux de cette setlist qui n’ont encore figuré dans aucune setlist antérieure."""
+    piece_ids = set(setlist.items.values_list("piece_id", flat=True))
+    if not piece_ids:
+        return set()
+    seen = piece_ids_seen_in_earlier_setlists(
+        setlist_play_moment(setlist),
+        exclude_setlist_id=setlist.pk,
+    )
+    return piece_ids - seen
 
 
 class MusicianPieceFlag(models.Model):
