@@ -160,9 +160,50 @@
                       x-show="msg.author_id === currentUserId && !msg.highlight"
                       @click="deleteOwnMessage(msg)"
                       :disabled="busyDelete === msg.id"
-                      aria-label="Supprimer"
-                      title="Supprimer">
+                      aria-label="Supprimer pour tout le monde"
+                      title="Supprimer pour tout le monde">
                 <span aria-hidden="true">🗑️</span>
+              </button>
+              <button type="button"
+                      class="chat-react__btn"
+                      x-show="archiveEnabled && apiPersonalUrl && !archiveOpen"
+                      @click="setPersonalState(msg, 'archive')"
+                      :disabled="busyPersonal === msg.id"
+                      aria-label="Archiver pour moi"
+                      title="Archiver pour moi">
+                <svg class="chat-react__icon" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="3" width="20" height="5" rx="1"/>
+                  <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/>
+                  <path d="M10 12h4"/>
+                </svg>
+              </button>
+              <button type="button"
+                      class="chat-react__btn"
+                      x-show="archiveEnabled && apiPersonalUrl && archiveOpen && msg.personal === 'archived' && !msg.age_archived"
+                      @click="setPersonalState(msg, 'restore')"
+                      :disabled="busyPersonal === msg.id"
+                      aria-label="Remettre dans le fil"
+                      title="Remettre dans le fil">
+                <svg class="chat-react__icon" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="3" width="20" height="5" rx="1"/>
+                  <path d="M4 8v11a2 2 0 0 0 2 2h2"/>
+                  <path d="M20 8v11a2 2 0 0 1-2 2h-2"/>
+                  <path d="m9 15 3-3 3 3"/>
+                  <path d="M12 12v9"/>
+                </svg>
+              </button>
+              <button type="button"
+                      class="chat-react__btn"
+                      x-show="archiveEnabled && apiPersonalUrl"
+                      @click="setPersonalState(msg, 'dismiss')"
+                      :disabled="busyPersonal === msg.id"
+                      aria-label="Supprimer pour moi"
+                      title="Supprimer pour moi — les autres le voient toujours">
+                <svg class="chat-react__icon" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"/>
+                  <path d="m15 9-6 6"/>
+                  <path d="m9 9 6 6"/>
+                </svg>
               </button>
               <button type="button"
                       class="chat-react__btn"

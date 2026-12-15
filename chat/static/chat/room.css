@@ -2048,6 +2048,12 @@
     -webkit-tap-highlight-color: transparent;
   }
   .chat-react__btn:disabled { opacity: .55; }
+  .chat-react__icon {
+    display: block;
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+  }
   .chat-react__btn.is-active {
     background: rgba(var(--accent-rgb), .1);
     color: var(--accent);

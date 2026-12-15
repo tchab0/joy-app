@@ -2,7 +2,7 @@
 {% load static %}
 {% block title %}{{ room.title }} — Chat JOY{% endblock %}
 {% block extra_head %}
-<script defer src="{% static 'chat/room.js' %}?v=47"></script>
+<script defer src="{% static 'chat/room.js' %}?v=48"></script>
 {% endblock %}
 {% block extra_css %}
 {% include "planning/_styles.html" %}
@@ -41,6 +41,7 @@
        apiMembersUrl: '{{ api_members_url|escapejs }}',
        apiReadUrl: '{{ api_read_url|escapejs }}',
        apiArchiveUrl: '{{ api_archive_url|default:""|escapejs }}',
+       apiPersonalUrl: '{{ api_personal_url|default:""|escapejs }}',
        archiveEnabled: {{ archive_enabled|default:False|yesno:'true,false' }},
        archiveFocusId: {% if archive_focus_id %}{{ archive_focus_id }}{% else %}null{% endif %},
        csrfToken: '{{ csrf_token }}',

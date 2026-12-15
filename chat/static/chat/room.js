@@ -47,6 +47,7 @@ function chatRoom(cfg) {
     apiMembersUrl: cfg.apiMembersUrl || '',
     apiReadUrl: cfg.apiReadUrl || '',
     apiArchiveUrl: cfg.apiArchiveUrl || '',
+    apiPersonalUrl: cfg.apiPersonalUrl || '',
     archiveEnabled: !!cfg.archiveEnabled,
     archiveFocusId: cfg.archiveFocusId != null ? cfg.archiveFocusId : null,
     csrfToken: cfg.csrfToken || '',
@@ -67,6 +68,7 @@ function chatRoom(cfg) {
     busy: false,
     busyReact: null,
     busyDelete: null,
+    busyPersonal: null,
     status: 'connecting',
     displayStatus: 'connecting',
     menuOpen: false,
@@ -1262,7 +1264,7 @@ function chatRoom(cfg) {
         return;
       }
       if (!this.apiDeleteUrl || this.busyDelete) return;
-      if (!window.confirm('Supprimer ce message ?')) return;
+      if (!window.confirm('Supprimer ce message pour tout le monde ?')) return;
       this.busyDelete = msg.id;
       if (this.editingId === msg.id) this.cancelEdit();
       if (this.replyTo && this.replyTo.id === msg.id) this.clearReply();
@@ -1284,6 +1286,53 @@ function chatRoom(cfg) {
         alert('Échec de la suppression');
       }
       this.busyDelete = null;
+    },
+    _dropMessage(list, id) {
+      if (!list) return;
+      const idx = list.findIndex((m) => m && m.id === id);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+    _insertMessageChrono(list, message) {
+      const item = this._normalizeIncoming(message);
+      const t = Date.parse(item.created_at) || 0;
+      let i = list.length;
+      while (i > 0 && (Date.parse(list[i - 1].created_at) || 0) > t) i -= 1;
+      list.splice(i, 0, item);
+    },
+    async setPersonalState(msg, action) {
+      if (!msg || msg.deleted || !this.apiPersonalUrl || this.busyPersonal) return;
+      if (action === 'dismiss') {
+        const ok = window.confirm(
+          'Supprimer ce message de votre historique ? Les autres musiciens le verront toujours.'
+        );
+        if (!ok) return;
+      }
+      this.busyPersonal = msg.id;
+      const fd = new FormData();
+      fd.append('message_id', msg.id);
+      fd.append('action', action);
+      try {
+        const r = await fetch(this.apiPersonalUrl, {
+          method: 'POST',
+          headers: { 'X-CSRFToken': this.csrfToken },
+          body: fd,
+        });
+        const data = await r.json();
+        if (!data.ok) {
+          alert(data.error || 'Erreur');
+        } else if (action === 'restore' && data.message) {
+          this._dropMessage(this.archiveMessages, msg.id);
+          this._insertMessageChrono(this.messages, data.message);
+        } else if (action === 'archive') {
+          this._dropMessage(this.messages, msg.id);
+        } else if (action === 'dismiss') {
+          this._dropMessage(this.messages, msg.id);
+          this._dropMessage(this.archiveMessages, msg.id);
+        }
+      } catch (e) {
+        alert('Échec de l’action');
+      }
+      this.busyPersonal = null;
     },
     removeDeletedMessage(message) {
       if (!message || !message.id) return;

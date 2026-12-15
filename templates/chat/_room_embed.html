@@ -31,6 +31,7 @@ embedded (True), show_chat_chrome (False on poll), compact (False), show_staff_p
        apiMembersUrl: '{{ api_members_url|escapejs }}',
        apiReadUrl: '{{ api_read_url|escapejs }}',
        apiArchiveUrl: '{{ api_archive_url|default:""|escapejs }}',
+       apiPersonalUrl: '{{ api_personal_url|default:""|escapejs }}',
        archiveEnabled: {{ archive_enabled|default:False|yesno:'true,false' }},
        archiveFocusId: {% if archive_focus_id %}{{ archive_focus_id }}{% else %}null{% endif %},
        csrfToken: '{{ csrf_token }}',
