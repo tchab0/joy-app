@@ -21,7 +21,7 @@ function chatRoom(cfg) {
     messages: loadJson(cfg.messagesScriptId, cfg.messages || []).map(function (m) {
       return Object.assign({
         likes: 0, mine: null, hidden: false, reply_to: null,
-        author_username: '', author_avatar_url: '', edited_at: null,
+        author_username: '', author_avatar_url: '', author_tint: '', edited_at: null,
         replies_count: 0, first_reply_id: null,
       }, m);
     }),
@@ -1294,6 +1294,7 @@ function chatRoom(cfg) {
     },
     _insertMessageChrono(list, message) {
       const item = this._normalizeIncoming(message);
+      this._rememberAuthorTint(item);
       const t = Date.parse(item.created_at) || 0;
       let i = list.length;
       while (i > 0 && (Date.parse(list[i - 1].created_at) || 0) > t) i -= 1;
@@ -1817,7 +1818,7 @@ function chatRoom(cfg) {
     _normalizeIncoming(message) {
       return Object.assign({
         likes: 0, mine: null, hidden: false, reply_to: null,
-        author_username: '', author_avatar_url: '', edited_at: null,
+        author_username: '', author_avatar_url: '', author_tint: '', edited_at: null,
         replies_count: 0, first_reply_id: null,
         thread_event_id: null,
       }, message);
@@ -2011,7 +2012,9 @@ function chatRoom(cfg) {
         }
       }
       if (this.messages.find(m => m.id === message.id)) return false;
-      this.messages.push(this._normalizeIncoming(message));
+      const item = this._normalizeIncoming(message);
+      this._rememberAuthorTint(item);
+      this.messages.push(item);
       this.noteReplyOnParent(message);
       return true;
     },
@@ -3554,12 +3557,32 @@ function chatRoom(cfg) {
       const input = this.$refs.avatarInput;
       if (input) input.click();
     },
-    _applyMyAvatar(url) {
+    msgTintStyle(msg) {
+      if (!msg || msg.highlight) return '';
+      const tint = msg.author_tint || '';
+      if (!/^#[0-9a-fA-F]{6}$/.test(tint)) return '';
+      return '--msg-tint:' + tint;
+    },
+    _rememberAuthorTint(message) {
+      if (!message || message.author_id == null || !message.author_tint) return;
+      const id = Number(message.author_id);
+      const tint = message.author_tint;
+      const paint = (list) => {
+        (list || []).forEach((m) => {
+          if (m && Number(m.author_id) === id) m.author_tint = tint;
+        });
+      };
+      paint(this.messages);
+      paint(this.archiveMessages);
+    },
+    _applyMyAvatar(url, tint) {
       this.myAvatarUrl = url || '';
       const mine = Number(this.currentUserId);
       const patch = (list) => {
         (list || []).forEach((m) => {
-          if (m && Number(m.author_id) === mine) m.author_avatar_url = url || '';
+          if (m && Number(m.author_id) !== mine) return;
+          m.author_avatar_url = url || '';
+          if (tint) m.author_tint = tint;
         });
       };
       patch(this.messages);
@@ -3590,7 +3613,7 @@ function chatRoom(cfg) {
         if (!r.ok || !data.ok) {
           this.avatarError = (data && data.error) || 'Envoi impossible';
         } else {
-          this._applyMyAvatar(data.url || '');
+          this._applyMyAvatar(data.url || '', data.tint || '');
         }
       } catch (e) {
         this.avatarError = 'Envoi impossible';
@@ -3616,7 +3639,7 @@ function chatRoom(cfg) {
         if (!r.ok || !data.ok) {
           this.avatarError = (data && data.error) || 'Retrait impossible';
         } else {
-          this._applyMyAvatar('');
+          this._applyMyAvatar('', data.tint || '');
         }
       } catch (e) {
         this.avatarError = 'Retrait impossible';

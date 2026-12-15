@@ -157,6 +157,13 @@ class User(AbstractUser):
         blank=True,
         help_text="Petite photo affichée dans les salons de chat.",
     )
+    chat_tint = models.CharField(
+        "Teinte des messages",
+        max_length=7,
+        blank=True,
+        default="",
+        help_text="Fond pastel des messages, dérivé de la photo. Vide sans photo.",
+    )
 
     calendar_feed_token = models.CharField(
         "Jeton abonnement agenda",

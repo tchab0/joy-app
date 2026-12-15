@@ -1275,6 +1275,14 @@ def _author_avatar_url(author) -> str:
     return avatar_url(author)
 
 
+def _author_tint(author) -> str:
+    from users.chat_tint import THEME_TINT, tint_for_user
+
+    if not author:
+        return THEME_TINT
+    return tint_for_user(author)
+
+
 def _author_display_name(message: ChatMessage) -> str:
     author = message.author
     if message.kind == ChatMessage.Kind.SYSTEM and not author:
@@ -1509,6 +1517,7 @@ def serialize_message(message: ChatMessage, viewer=None) -> dict:
         "author_name": _author_display_name(message),
         "author_username": author.username if author else "",
         "author_avatar_url": _author_avatar_url(author),
+        "author_tint": _author_tint(author),
         "reply_to": _reply_preview(message),
         "thread_event_id": message.thread_event_id,
         "attachments": (

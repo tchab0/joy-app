@@ -292,6 +292,9 @@ class AvatarTests(TestCase):
         from users.avatars import avatar_url
 
         self.assertIn(str(self.musician.pk), avatar_url(self.musician))
+        self.assertRegex(data["tint"], r"^#[0-9a-f]{6}$")
+        self.assertEqual(self.musician.chat_tint, data["tint"])
+        self.assertNotEqual(data["tint"], "#f6e7db")
 
     def test_rejects_non_image_and_clears(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
@@ -319,5 +322,65 @@ class AvatarTests(TestCase):
             HTTP_ACCEPT="application/json",
         )
         self.assertEqual(cleared.json()["url"], "")
+        self.assertEqual(cleared.json()["tint"], "#f6e7db")
         self.musician.refresh_from_db()
         self.assertFalse(self.musician.avatar)
+        self.assertEqual(self.musician.chat_tint, "")
+
+    def _png_color(self, rgb, name="swatch.png"):
+        from io import BytesIO
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
+        img = Image.new("RGB", (48, 48), rgb)
+        buf = BytesIO()
+        img.save(buf, format="PNG")
+        return SimpleUploadedFile(name, buf.getvalue(), content_type="image/png")
+
+    def test_avatar_tints_are_light_distinct_pastels(self):
+        import colorsys
+
+        from users.chat_tint import THEME_TINT, hue_of_hex, tint_for_user
+        from users.chat_tint import _hue_delta
+
+        self.assertEqual(tint_for_user(self.outsider), THEME_TINT)
+
+        red = Client()
+        red.login(username="ava_m", password="pass")
+        blue = Client()
+        blue.login(username="ava_o", password="pass")
+        same = Client()
+        same.login(username="ava_x", password="pass")
+
+        for client, swatch in (
+            (red, (190, 36, 36)),
+            (blue, (36, 72, 190)),
+            (same, (190, 36, 36)),
+        ):
+            res = client.post(
+                reverse("account_avatar_upload"),
+                {"avatar": self._png_color(swatch)},
+                HTTP_ACCEPT="application/json",
+            )
+            self.assertEqual(res.status_code, 200, res.content)
+
+        self.musician.refresh_from_db()
+        self.other.refresh_from_db()
+        self.outsider.refresh_from_db()
+        warm = self.musician.chat_tint
+        cool = self.other.chat_tint
+        warm_too = self.outsider.chat_tint
+        self.assertNotEqual(warm, warm_too)
+        self.assertGreaterEqual(_hue_delta(hue_of_hex(warm), hue_of_hex(warm_too)), 14)
+
+        for tint, expect in ((warm, "warm"), (cool, "cool"), (warm_too, "warm")):
+            channels = tuple(int(tint[i : i + 2], 16) for i in (1, 3, 5))
+            hue, light, sat = colorsys.rgb_to_hls(*(c / 255 for c in channels))
+            self.assertGreater(light, 0.90, tint)
+            self.assertGreater(sat, 0.5, tint)
+            self.assertLess(sat, 0.85, tint)
+            if expect == "warm":
+                self.assertGreater(channels[0], channels[2], tint)
+            else:
+                self.assertGreater(channels[2], channels[0], tint)

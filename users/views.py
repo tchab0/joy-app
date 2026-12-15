@@ -249,7 +249,9 @@ def avatar_upload(request: HttpRequest) -> HttpResponse:
     if request.POST.get("action") == "clear":
         clear_avatar(request.user)
         if wants_json:
-            return JsonResponse({"ok": True, "url": ""})
+            from users.chat_tint import THEME_TINT
+
+            return JsonResponse({"ok": True, "url": "", "tint": THEME_TINT})
         messages.success(request, "Photo retirée.")
         return redirect("account_home")
 
@@ -268,7 +270,9 @@ def avatar_upload(request: HttpRequest) -> HttpResponse:
         messages.error(request, str(exc))
         return redirect("account_home")
     if wants_json:
-        return JsonResponse({"ok": True, "url": url})
+        from users.chat_tint import tint_for_user
+
+        return JsonResponse({"ok": True, "url": url, "tint": tint_for_user(request.user)})
     messages.success(request, "Photo enregistrée.")
     return redirect("account_home")
 

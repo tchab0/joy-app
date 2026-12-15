@@ -1010,6 +1010,7 @@ class ChatCoreTests(TestCase):
         self.assertEqual(payload["likes"], 0)
         payload_other = serialize_message(msg, viewer=self.other)
         self.assertFalse(payload_other["hidden"])
+        self.assertEqual(payload_other["author_tint"], "#f6e7db")
 
     def test_reply_to_message(self):
         room = ensure_orchestra_room()

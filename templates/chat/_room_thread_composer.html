@@ -124,6 +124,7 @@
       <template x-if="!msg.deleted && !msg.hidden">
         <div class="chat-msg"
              :id="'chat-msg-' + msg.id"
+             :style="msgTintStyle(msg)"
              :class="{
                'chat-msg--mine': msg.author_id === currentUserId && !msg.highlight,
                'chat-msg--highlight': msg.highlight,

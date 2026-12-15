@@ -807,19 +807,18 @@
     max-width: min(34rem, 94%);
     padding: .28rem .55rem .24rem;
     border-radius: calc(var(--r) + 2px);
-    background: var(--surface);
-    border: 1px solid var(--border);
+    background: var(--msg-tint, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--msg-tint, var(--surface)) 58%, #b7a898);
     color: var(--text);
     position: relative;
   }
   .chat-msg--mine {
     align-self: flex-end;
-    border-color: rgba(var(--accent-rgb), .35);
-    background: rgba(var(--accent-rgb), .07);
+    background: var(--msg-tint, rgba(var(--accent-rgb), .07));
   }
   .chat-msg--unread:not(.chat-msg--mine):not(.chat-msg--highlight) {
     border-left: 3px solid var(--accent);
-    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    background: var(--msg-tint, color-mix(in srgb, var(--accent) 10%, var(--surface)));
   }
   .chat-unread-sep {
     display: flex;

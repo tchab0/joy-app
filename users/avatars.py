@@ -69,6 +69,9 @@ def save_avatar(user, uploaded) -> str:
     # Nom imprévisible : le fichier ne doit pas être devinable sous /media/.
     name = f"u{user.pk}-{uuid.uuid4().hex[:12]}.webp"
     user.avatar.save(name, content, save=True)
+    from users.chat_tint import assign_avatar_tint
+
+    assign_avatar_tint(user)
     return avatar_url(user)
 
 
@@ -76,4 +79,8 @@ def clear_avatar(user) -> None:
     if user.avatar:
         user.avatar.delete(save=False)
     user.avatar = ""
-    user.save(update_fields=["avatar"])
+    user.chat_tint = ""
+    user.save(update_fields=["avatar", "chat_tint"])
+    from users.chat_tint import clear_stored_tint
+
+    clear_stored_tint(user)
