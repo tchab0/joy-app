@@ -1364,7 +1364,7 @@ function chatRoom(cfg) {
     clearReply() {
       this.replyTo = null;
       this._replyContextId = null;
-      this.$nextTick(() => this.measureComposer());
+      this.$nextTick(() => this.autoGrow());
     },
     closeMention() {
       this.mentionOpen = false;
@@ -3157,17 +3157,92 @@ function chatRoom(cfg) {
       if (n) chrome += gap * n;
       return chrome;
     },
+    _editorHeightForLines(el, lines) {
+      const cs = getComputedStyle(el);
+      const fontSize = parseFloat(cs.fontSize) || 16;
+      let line = parseFloat(cs.lineHeight);
+      if (!Number.isFinite(line) || line <= 0) line = fontSize * 1.3;
+      const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      const border = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+      return Math.ceil(line * lines + pad + border);
+    },
+    _lastMessageEl() {
+      const list = this.threadList || [];
+      for (let i = list.length - 1; i >= 0; i--) {
+        const msg = list[i];
+        if (!msg || !msg.id || msg.deleted || msg.hidden) continue;
+        const node = document.getElementById('chat-msg-' + msg.id);
+        if (node) return node;
+      }
+      return null;
+    },
+    _lastMessageReserve() {
+      /* Place minimale du fil : le dernier message entier, pour que
+         la saisie grandisse sans le recouvrir. */
+      const thread = this.$refs.thread;
+      let pad = 8;
+      if (thread) {
+        const cs = getComputedStyle(thread);
+        pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      }
+      const el = this._lastMessageEl();
+      const msgH = el ? (el.offsetHeight || 0) : 0;
+      if (!msgH) return pad;
+      return msgH + pad + 6;
+    },
+    _lastMessageVisibility() {
+      const thread = this.$refs.thread;
+      const el = this._lastMessageEl();
+      if (!thread || !el) return null;
+      const t = thread.getBoundingClientRect();
+      const m = el.getBoundingClientRect();
+      return {
+        below: m.top >= t.bottom - 1,
+        hiddenBelow: Math.max(0, m.bottom - t.bottom),
+      };
+    },
+    _pinLastMessage(before) {
+      /* Le bas du dernier message était à l’écran : on le garde à l’écran
+         quand le champ grandit. Plus haut dans le fil : on ne ramène pas. */
+      if (!before || before.below || before.hiddenBelow >= 2) return;
+      const thread = this.$refs.thread;
+      const el = this._lastMessageEl();
+      if (!thread || !el) return;
+      const fit = () => {
+        const hiddenBelow = el.getBoundingClientRect().bottom - thread.getBoundingClientRect().bottom;
+        if (hiddenBelow > 1) thread.scrollTop += hiddenBelow;
+      };
+      fit();
+      requestAnimationFrame(fit);
+    },
     editorHeightCap(el) {
-      /* Salon embarqué : la page défile, le champ suit tout le texte. */
-      if (this.embedded) return 100000;
-      const vv = window.visualViewport;
-      const viewH = (vv && vv.height) ? vv.height : window.innerHeight;
-      /* Le fil doit rester scrollable pendant la saisie : ~6 lignes,
-         et jamais plus d’un tiers de l’écran visible. */
-      const lineCap = 148;
+      const six = Math.max(44, this._editorHeightForLines(el, 6));
+      /* Réponse : la saisie monte jusqu’à 5 lignes. La barre « Réponse à »
+         et le message visé prennent la place ; on ne réserve plus le
+         dernier message du fil, sinon le champ reste coincé à une ligne. */
+      if (this.replyTo) {
+        const five = Math.max(44, this._editorHeightForLines(el, 5));
+        if (this.embedded) return five;
+        const room = this.$el;
+        const thread = this.$refs.thread;
+        if (!room || !thread) return five;
+        const above = Math.max(0, thread.getBoundingClientRect().top - room.getBoundingClientRect().top);
+        const chrome = this._composerChromeHeight(el);
+        const available = Math.floor((room.clientHeight || 0) - above - chrome);
+        return Math.min(five, Math.max(44, available));
+      }
+      /* Salon embarqué : la page défile, 6 lignes suffisent. */
+      if (this.embedded) return six;
+      const room = this.$el;
+      const thread = this.$refs.thread;
+      if (!room || !thread) return six;
+      const above = Math.max(0, thread.getBoundingClientRect().top - room.getBoundingClientRect().top);
       const chrome = this._composerChromeHeight(el);
-      const shareCap = Math.floor(viewH * 0.32) - chrome;
-      return Math.max(44, Math.min(lineCap, Math.max(44, shareCap)));
+      const reserve = this._lastMessageReserve();
+      const available = Math.floor((room.clientHeight || 0) - above - chrome - reserve);
+      /* Jusqu’à 6 lignes, jamais au-delà de la place qui laisse
+         le dernier message entièrement visible. */
+      return Math.min(six, Math.max(44, available));
     },
     _ensureEditorMirror() {
       if (this._editorMirror && this._editorMirror.isConnected) return this._editorMirror;
@@ -3202,8 +3277,13 @@ function chatRoom(cfg) {
     autoGrow() {
       const el = this.$refs.input;
       if (!el) return;
-      const stick = this._stickToBottom != null
-        ? this._stickToBottom
+      const prevEditorH = parseFloat(el.style.height) || el.getBoundingClientRect().height || 0;
+      const follow = this._stickToBottom;
+      const before = (this.embedded || this._replyContextId || follow === false)
+        ? null
+        : this._lastMessageVisibility();
+      const stick = follow != null
+        ? follow
         : (!this.embedded && !this._replyContextId && this.isNearBottom(160));
       const cap = this.editorHeightCap(el);
       let contentH = this._editorContentHeight(el);
@@ -3241,6 +3321,10 @@ function chatRoom(cfg) {
       /* Déjà en bas : le dernier message reste visible quand le champ grandit.
          Plus haut dans le fil : on ne ramène pas l’utilisateur. */
       if (stick) this.scrollBottom(true);
+      this._pinLastMessage(before);
+      if (this.replyTo && next > prevEditorH + 1) {
+        this.revealReplyContext(this.replyTo);
+      }
     },
     formatFileSize(bytes) {
       const n = Number(bytes) || 0;

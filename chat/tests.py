@@ -557,6 +557,24 @@ class ChatCoreTests(TestCase):
         js = (Path(__file__).resolve().parent / "static" / "chat" / "room.js").read_text()
         self.assertNotIn("keyboardInset > 120", js)
 
+    def test_composer_grows_to_six_lines_without_covering_last_message(self):
+        """Le champ monte jusqu’à 6 lignes, sans plafond au tiers d’écran,
+        et le fil garde le dernier message visible."""
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parent
+        js = (root / "static" / "chat" / "room.js").read_text()
+        css = (root / "static" / "chat" / "room.css").read_text()
+        self.assertIn("_editorHeightForLines(el, 6)", js)
+        self.assertIn("_editorHeightForLines(el, 5)", js)
+        self.assertIn("if (this.replyTo)", js)
+        self.assertIn("_lastMessageReserve", js)
+        self.assertIn("_pinLastMessage", js)
+        self.assertNotIn("viewH * 0.32", js)
+        self.assertNotIn("lineCap = 148", js)
+        self.assertIn("max-height: calc(1.3em * 6 + .9rem + 2px)", css)
+        self.assertNotIn("max-height: 9rem", css)
+
     def test_enter_inserts_newline_not_send(self):
         """Entrée n’envoie plus : hint enter, JS sans envoi tactile, bouton Envoyer."""
         from pathlib import Path
