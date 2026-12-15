@@ -199,3 +199,125 @@ class CalendarSyncFeatureAnnounceTests(TestCase):
         self.musician.refresh_from_db()
         self.assertIn("feature.calendar_sync", self.musician.dismissed_page_leads)
         self.assertNotIn("planning.dashboard", self.musician.dismissed_page_leads)
+
+
+class AvatarTests(TestCase):
+    def setUp(self):
+        import tempfile
+
+        self._media = tempfile.TemporaryDirectory()
+        self._override = override_settings(MEDIA_ROOT=self._media.name)
+        self._override.enable()
+        from django.core.cache import cache
+        cache.clear()
+        self.musician = User.objects.create_user(
+            username="ava_m",
+            password="pass",
+            first_name="Ada",
+            last_name="Lovelace",
+            is_musician=True,
+        )
+        self.other = User.objects.create_user(
+            username="ava_o",
+            password="pass",
+            first_name="Bea",
+            last_name="Bop",
+            is_musician=True,
+        )
+        self.outsider = User.objects.create_user(
+            username="ava_x",
+            password="pass",
+        )
+
+    def tearDown(self):
+        self._override.disable()
+        self._media.cleanup()
+
+    def _png(self, name="face.png"):
+        from io import BytesIO
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+
+        img = Image.new("RGB", (60, 30), (180, 70, 40))
+        buf = BytesIO()
+        img.save(buf, format="PNG")
+        return SimpleUploadedFile(name, buf.getvalue(), content_type="image/png")
+
+    def test_upload_square_webp_and_view(self):
+        from PIL import Image
+
+        client = Client()
+        client.login(username="ava_m", password="pass")
+        r = client.post(
+            reverse("account_avatar_upload"),
+            {"avatar": self._png()},
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertTrue(data["ok"])
+        self.assertIn(f"/compte/photo/{self.musician.pk}/", data["url"])
+        self.musician.refresh_from_db()
+        with self.musician.avatar.open("rb") as fh:
+            img = Image.open(fh)
+            self.assertEqual(img.size, (128, 128))
+            self.assertEqual(img.format, "WEBP")
+
+        seen = client.get(reverse("account_avatar", args=[self.musician.pk]))
+        self.assertEqual(seen.status_code, 200)
+        self.assertEqual(seen["Content-Type"], "image/webp")
+
+        other = Client()
+        other.login(username="ava_o", password="pass")
+        self.assertEqual(
+            other.get(reverse("account_avatar", args=[self.musician.pk])).status_code,
+            200,
+        )
+        outsider = Client()
+        outsider.login(username="ava_x", password="pass")
+        self.assertEqual(
+            outsider.get(reverse("account_avatar", args=[self.musician.pk])).status_code,
+            403,
+        )
+        self.assertEqual(
+            outsider.get(reverse("account_avatar", args=[self.outsider.pk])).status_code,
+            404,
+        )
+
+        home = client.get(reverse("account_home"))
+        self.assertContains(home, "Choisir une photo")
+        self.assertContains(home, "Retirer la photo")
+
+        from users.avatars import avatar_url
+
+        self.assertIn(str(self.musician.pk), avatar_url(self.musician))
+
+    def test_rejects_non_image_and_clears(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        client = Client()
+        client.login(username="ava_m", password="pass")
+        bad = SimpleUploadedFile("note.txt", b"hello", content_type="text/plain")
+        r = client.post(
+            reverse("account_avatar_upload"),
+            {"avatar": bad},
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(r.json()["ok"])
+
+        ok = client.post(
+            reverse("account_avatar_upload"),
+            {"avatar": self._png()},
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertTrue(ok.json()["ok"])
+        cleared = client.post(
+            reverse("account_avatar_upload"),
+            {"action": "clear"},
+            HTTP_ACCEPT="application/json",
+        )
+        self.assertEqual(cleared.json()["url"], "")
+        self.musician.refresh_from_db()
+        self.assertFalse(self.musician.avatar)

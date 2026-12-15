@@ -1267,6 +1267,14 @@ def _reaction_payload(message: ChatMessage, viewer=None) -> dict:
     return {"likes": likes, "mine": mine, "hidden": hidden}
 
 
+def _author_avatar_url(author) -> str:
+    if not author:
+        return ""
+    from users.avatars import avatar_url
+
+    return avatar_url(author)
+
+
 def _author_display_name(message: ChatMessage) -> str:
     author = message.author
     if message.kind == ChatMessage.Kind.SYSTEM and not author:
@@ -1500,6 +1508,7 @@ def serialize_message(message: ChatMessage, viewer=None) -> dict:
         "author_id": author.pk if author else None,
         "author_name": _author_display_name(message),
         "author_username": author.username if author else "",
+        "author_avatar_url": _author_avatar_url(author),
         "reply_to": _reply_preview(message),
         "thread_event_id": message.thread_event_id,
         "attachments": (
@@ -2712,6 +2721,8 @@ def build_room_embed_context(
         "archive_count": archive_count,
         "archive_focus_id": archive_focus_id,
         "current_user_id": user.pk,
+        "my_avatar_url": _author_avatar_url(user),
+        "my_display_name": user.get_full_name().strip() or user.username,
         "initial_last_read_at": initial_last_read_at,
         "is_planning_staff": is_staff,
         "is_thematic_room": is_thematic,

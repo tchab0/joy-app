@@ -1,0 +1,28 @@
+<input type="file" class="visually-hidden" x-ref="avatarInput"
+       accept="image/jpeg,image/png,image/webp,image/gif"
+       @change="onAvatarFile($event)">
+<template x-teleport="body">
+  <div class="chat-avatar-sheet"
+       x-show="avatarSheet"
+       x-cloak
+       @keydown.escape.window="avatarSheet && closeAvatarSheet()">
+    <div class="chat-avatar-sheet__backdrop" @click="closeAvatarSheet()"></div>
+    <div class="chat-avatar-sheet__panel" role="dialog" aria-modal="true" aria-labelledby="chat-avatar-sheet-name" @click.stop>
+      <button type="button" class="chat-avatar-sheet__close" @click="closeAvatarSheet()" aria-label="Fermer">×</button>
+      <div class="chat-avatar-sheet__photo">
+        <img x-show="avatarSheet && avatarSheet.url" :src="avatarSheet && avatarSheet.url" alt="">
+        <span x-show="avatarSheet && !avatarSheet.url" x-text="avatarSheet ? avatarSheet.initials : ''"></span>
+      </div>
+      <p class="chat-avatar-sheet__name" id="chat-avatar-sheet-name" x-text="avatarSheet ? avatarSheet.name : ''"></p>
+      <div class="chat-avatar-sheet__actions" x-show="avatarSheet && avatarSheet.mine" x-cloak>
+        <button type="button" class="chat-avatar-sheet__btn" @click="pickAvatar()" :disabled="avatarBusy">
+          <span x-text="avatarBusy ? 'Envoi…' : 'Choisir une photo'"></span>
+        </button>
+        <button type="button" class="chat-avatar-sheet__btn chat-avatar-sheet__btn--quiet"
+                x-show="avatarSheet && avatarSheet.url"
+                @click="clearAvatar()" :disabled="avatarBusy">Retirer</button>
+      </div>
+      <p class="chat-avatar-sheet__err" x-show="avatarError" x-text="avatarError" x-cloak></p>
+    </div>
+  </div>
+</template>

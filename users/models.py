@@ -151,6 +151,13 @@ class User(AbstractUser):
         blank=True,
         help_text="Clés des textes d’aide masqués en haut de page.",
     )
+    avatar = models.ImageField(
+        "Photo",
+        upload_to="avatars/",
+        blank=True,
+        help_text="Petite photo affichée dans les salons de chat.",
+    )
+
     calendar_feed_token = models.CharField(
         "Jeton abonnement agenda",
         max_length=64,

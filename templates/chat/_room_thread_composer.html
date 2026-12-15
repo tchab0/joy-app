@@ -1,6 +1,7 @@
 <p class="chat-status" :class="statusClass" x-text="statusLabel"></p>
 
 <div class="chat-thread" x-ref="thread" :class="{ 'chat-thread--archive': archiveOpen }">
+<div class="chat-thread__fill" aria-hidden="true"></div>
 {% if show_chat_chrome %}
 {% if room.piece %}
 <aside class="chat-piece-intro" aria-label="Infos du morceau">
@@ -130,6 +131,13 @@
                'chat-msg--with-unhide': followingHidden(index).length > 0
              }">
           <div class="chat-msg__meta">
+            <button type="button" class="chat-avatar"
+                    x-show="showAuthorAvatar(index)"
+                    @click="openAvatar(msg)"
+                    :aria-label="'Photo de ' + (msg.author_name || '')">
+              <img x-show="msg.author_avatar_url" :src="msg.author_avatar_url" alt="" width="28" height="28">
+              <span x-show="!msg.author_avatar_url" x-text="avatarInitials(msg.author_name)"></span>
+            </button>
             <span class="chat-msg__meta-info">
               <span x-text="msg.highlight ? 'Sondage de disponibilité' : msg.author_name"></span>
               · <span x-text="formatTime(msg.created_at)"></span>
@@ -280,7 +288,7 @@
         @click="jumpToBottom()"
         aria-label="Aller aux derniers messages">
   <span class="chat-jump-bottom__icon" aria-hidden="true">↓</span>
-  <span class="chat-jump-bottom__label">Derniers messages</span>
+  <span class="chat-jump-bottom__label visually-hidden">Derniers messages</span>
 </button>
 
 <form class="chat-composer"

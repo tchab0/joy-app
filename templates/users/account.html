@@ -13,6 +13,30 @@
       {% if request.user.email %}
       <p class="account-meta">{{ request.user.email }}</p>
       {% endif %}
+      <div class="account-avatar">
+        {% if request.user.avatar %}
+        <img class="account-avatar__img" src="{{ avatar_src }}" alt="" width="64" height="64">
+        {% else %}
+        <span class="account-avatar__fallback" aria-hidden="true">{{ request.user.get_full_name|default:request.user.username|slice:":1"|upper }}</span>
+        {% endif %}
+        <div class="account-avatar__actions">
+          <p class="account-desc">Petite photo affichée à côté de vos messages.</p>
+          <form method="post" action="{% url 'account_avatar_upload' %}" enctype="multipart/form-data">
+            {% csrf_token %}
+            <label class="btn btn-outline account-avatar__pick">
+              Choisir une photo
+              <input type="file" name="avatar" accept="image/jpeg,image/png,image/webp,image/gif" onchange="this.form.submit()">
+            </label>
+          </form>
+          {% if request.user.avatar %}
+          <form method="post" action="{% url 'account_avatar_upload' %}">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="clear">
+            <button type="submit" class="btn btn-outline">Retirer la photo</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
     </div>
 
     {% if can_members %}
@@ -153,6 +177,54 @@
 </section>
 <style>
   .account-page { max-width: 720px; }
+  .account-avatar {
+    display: flex;
+    align-items: center;
+    gap: .85rem;
+    margin-top: .35rem;
+  }
+  .account-avatar__img,
+  .account-avatar__fallback {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .account-avatar__img {
+    object-fit: cover;
+    display: block;
+    background: var(--surface);
+  }
+  .account-avatar__fallback {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+    color: var(--text);
+    font-weight: 700;
+    font-size: 1.25rem;
+  }
+  .account-avatar__actions { min-width: 0; }
+  .account-avatar__actions .account-desc { margin-bottom: .45rem; }
+  .account-avatar__actions form { margin: 0 0 .45rem; }
+  .account-avatar__pick {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    cursor: pointer;
+  }
+  .account-avatar__pick input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
   .account-block { margin-bottom: 2rem; }
   .account-greeting { margin-bottom: .35rem; }
   .account-roles, .account-meta, .account-desc {

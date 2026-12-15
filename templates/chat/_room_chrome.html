@@ -1,4 +1,10 @@
 <div class="chat-room__bar">
+  <a class="chat-room__home" href="{% url 'home' %}" aria-label="Retour au site" title="Retour au site">
+    <svg class="chat-room__home-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+            d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5.2v-6.2H10.2V21H5a1 1 0 0 1-1-1v-9.5Z"/>
+    </svg>
+  </a>
   {% if threads_mode or not active_thread %}
   <a class="chat-room__back" href="{% url 'chat:list' %}" aria-label="Retour aux salons">←</a>
   {% else %}
@@ -69,6 +75,12 @@
   </button>
   {% endif %}
   {% include "chat/_room_private_invite.html" %}
+  <button type="button" class="chat-my-avatar" @click="openMyAvatar()" aria-label="Ma photo" title="Ma photo">
+    <span class="chat-my-avatar__face">
+      <img x-show="myAvatarUrl" :src="myAvatarUrl" alt="" width="28" height="28">
+      <span x-show="!myAvatarUrl" x-text="avatarInitials(myName)"></span>
+    </span>
+  </button>
   <div class="chat-menu" @click.stop>
     <button type="button" class="chat-menu__btn" @click="menuOpen = !menuOpen" :aria-expanded="menuOpen.toString()" aria-label="Options du salon">⋯</button>
     <div class="chat-menu__panel" x-show="menuOpen" x-cloak x-transition.opacity.duration.150ms>

@@ -14,6 +14,9 @@ embedded (True), show_chat_chrome (False on poll), compact (False), show_staff_p
        membersScriptId: '{{ mention_members_script_id|escapejs }}',
        readCursorsScriptId: '{{ read_cursors_script_id|escapejs }}',
        currentUserId: {{ current_user_id }},
+       myName: '{{ my_display_name|default:""|escapejs }}',
+       myAvatarUrl: '{{ my_avatar_url|default:""|escapejs }}',
+       avatarUploadUrl: '{% url "account_avatar_upload" %}',
        wsUrl: '{{ ws_url|escapejs }}',
        apiSendUrl: '{{ api_send_url|escapejs }}',
        apiPollUrl: '{{ api_poll_url|default:""|escapejs }}',
@@ -76,5 +79,6 @@ embedded (True), show_chat_chrome (False on poll), compact (False), show_staff_p
 
   {% include "chat/_room_thread_composer.html" %}
   {% include "chat/_room_poll_summary.html" %}
+  {% include "chat/_avatar_sheet.html" %}
 </div>
 {% endif %}

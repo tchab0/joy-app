@@ -21,13 +21,19 @@ function chatRoom(cfg) {
     messages: loadJson(cfg.messagesScriptId, cfg.messages || []).map(function (m) {
       return Object.assign({
         likes: 0, mine: null, hidden: false, reply_to: null,
-        author_username: '', edited_at: null,
+        author_username: '', author_avatar_url: '', edited_at: null,
         replies_count: 0, first_reply_id: null,
       }, m);
     }),
     members: loadJson(cfg.membersScriptId, cfg.members || []),
     readCursors: loadJson(cfg.readCursorsScriptId, cfg.readCursors || []),
     currentUserId: cfg.currentUserId,
+    myName: cfg.myName || '',
+    myAvatarUrl: cfg.myAvatarUrl || '',
+    avatarUploadUrl: cfg.avatarUploadUrl || '',
+    avatarSheet: null,
+    avatarError: '',
+    avatarBusy: false,
     wsUrl: cfg.wsUrl,
     apiSendUrl: cfg.apiSendUrl || '',
     apiPollUrl: cfg.apiPollUrl || '',
@@ -690,7 +696,10 @@ function chatRoom(cfg) {
     focusEditor(atEnd) {
       const el = this.$refs.input;
       if (!el) return;
-      el.focus();
+      // preventScroll : un focus() classique fait défiler les ancêtres et
+      // glisse le fil sous le compositeur fixe.
+      try { el.focus({ preventScroll: true }); }
+      catch (_) { el.focus(); }
       if (atEnd) {
         try {
           const range = document.createRange();
@@ -1101,6 +1110,7 @@ function chatRoom(cfg) {
       if (!msg || msg.deleted) return;
       this.cancelEdit();
       this.replyTo = msg;
+      this._replyContextId = msg.id;
       if (this.archiveOpen) this.closeArchive();
       this.composerToolsOpen = true;
       this.closeMention();
@@ -1123,6 +1133,7 @@ function chatRoom(cfg) {
         this.measureComposer();
         this.focusEditor(true);
         this.autoGrow();
+        this.revealReplyContext(msg);
         this.onFocus();
       });
     },
@@ -1209,6 +1220,7 @@ function chatRoom(cfg) {
       this.clearReply();
       if (this.archiveOpen) this.closeArchive();
       this.replyTo = null;
+      this._replyContextId = msg.id;
       this.composerToolsOpen = true;
       this.closeMention();
       this.editingId = msg.id;
@@ -1229,12 +1241,14 @@ function chatRoom(cfg) {
         this.measureComposer();
         this.focusEditor(true);
         this.autoGrow();
+        this.revealReplyContext(msg);
         this.onFocus();
       });
     },
     cancelEdit() {
       if (!this.editingId) return;
       this.editingId = null;
+      this._replyContextId = null;
       this.editPreview = '';
       this.editingAttachments = [];
       this.clearPendingFiles();
@@ -1299,6 +1313,7 @@ function chatRoom(cfg) {
     },
     clearReply() {
       this.replyTo = null;
+      this._replyContextId = null;
       this.$nextTick(() => this.measureComposer());
     },
     closeMention() {
@@ -1752,7 +1767,7 @@ function chatRoom(cfg) {
     _normalizeIncoming(message) {
       return Object.assign({
         likes: 0, mine: null, hidden: false, reply_to: null,
-        author_username: '', edited_at: null,
+        author_username: '', author_avatar_url: '', edited_at: null,
         replies_count: 0, first_reply_id: null,
         thread_event_id: null,
       }, message);
@@ -2771,8 +2786,10 @@ function chatRoom(cfg) {
       this.bindArchiveEsc();
       this.$nextTick(() => {
         this.bindThreadScroll();
+        this._stickToBottom = false;
         this.autoGrow();
         this.measureComposer();
+        this._stickToBottom = null;
         this.scrollToInitialPosition();
         this.updateJumpBottom();
         this.bindReadObserver();
@@ -2799,8 +2816,10 @@ function chatRoom(cfg) {
       this.connect();
       this.bindVisibility();
       if (!this.embedded) {
+        this._pinVisualViewport();
         this.bindViewport();
         window.addEventListener('resize', () => {
+          this._pinVisualViewport();
           this.measureComposer();
           this.updateJumpBottom();
         });
@@ -2838,6 +2857,10 @@ function chatRoom(cfg) {
       this.keyboardOpen = false;
       this.keyboardInset = 0;
       this._syncKeyboardClass();
+      try {
+        document.documentElement.style.removeProperty('--chat-vv-top');
+        document.documentElement.style.removeProperty('--chat-vv-h');
+      } catch (_) {}
       if (this.ws) {
         try {
           this.ws.onclose = null;
@@ -2889,7 +2912,12 @@ function chatRoom(cfg) {
     },
     bindViewport() {
       if (!this.embedded && window.visualViewport) {
-        this._vvHandler = () => this.adaptToKeyboard();
+        /* resize = clavier : on peut recoller le bas si on y était.
+           scroll = le viewport visuel bouge : on suit, sans arracher le fil. */
+        this._vvHandler = (ev) => {
+          const stick = !ev || ev.type !== 'scroll';
+          this.adaptToKeyboard({ stick: stick });
+        };
         window.visualViewport.addEventListener('resize', this._vvHandler);
         window.visualViewport.addEventListener('scroll', this._vvHandler);
       }
@@ -2897,6 +2925,14 @@ function chatRoom(cfg) {
         this._winResize = () => this.autoGrow();
         window.addEventListener('resize', this._winResize);
       }
+    },
+    _pinVisualViewport() {
+      if (this.embedded) return;
+      const vv = window.visualViewport;
+      const top = vv ? Math.max(0, Math.round(vv.offsetTop || 0)) : 0;
+      const h = vv && vv.height ? Math.round(vv.height) : window.innerHeight;
+      document.documentElement.style.setProperty('--chat-vv-top', top + 'px');
+      document.documentElement.style.setProperty('--chat-vv-h', h + 'px');
     },
     _keyboardInset() {
       const vv = window.visualViewport;
@@ -2923,28 +2959,36 @@ function chatRoom(cfg) {
         this.$el.classList.toggle('chat-kb-open', on);
       }
     },
-    adaptToKeyboard() {
+    adaptToKeyboard(opts) {
       if (this.embedded) return;
-      const composer = this.$refs.composer;
-      const room = this.$el;
+      const stick = !opts || opts.stick !== false;
+      this._stickToBottom = !!(
+        stick && !this._replyContextId && this.isNearBottom(160)
+      );
       const inset = this._keyboardInset();
       this.keyboardInset = inset;
-      if (composer) composer.style.bottom = inset + 'px';
-      if (room) room.style.setProperty('--keyboard-inset', inset + 'px');
+      this._pinVisualViewport();
+      const composer = this.$refs.composer;
+      if (composer && composer.style.bottom) composer.style.bottom = '';
+      const room = this.$el;
+      if (room) room.style.setProperty('--keyboard-inset', '0px');
       const next = this._shouldPrioritizeComposer();
       const changed = next !== this.keyboardOpen;
       this.keyboardOpen = next;
       this._syncKeyboardClass();
-      if (changed) this.$nextTick(() => this.autoGrow());
-      else this.autoGrow();
-      if (inset > 40) this.scrollBottom(false);
+      const grow = () => {
+        this.autoGrow();
+        this._stickToBottom = null;
+      };
+      if (changed) this.$nextTick(grow);
+      else grow();
     },
     measureComposer() {
       if (this.embedded) return;
       const composer = this.$refs.composer;
       const room = this.$el;
       if (!composer || !room) return;
-      const h = composer.offsetHeight || 120;
+      const h = composer.offsetHeight || 0;
       room.style.setProperty('--composer-h', h + 'px');
     },
     onComposerFocusIn() {
@@ -2985,17 +3029,51 @@ function chatRoom(cfg) {
     },
     onFocus() {
       this.composerToolsOpen = true;
-      this.$nextTick(() => {
+      const refresh = () => {
         this.adaptToKeyboard();
-        this.scrollBottom(true);
-        if (this.$refs.input) {
-          this.$refs.input.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-        }
         this.autoGrow();
-      });
+        if (this._replyContextId) {
+          const msg = this.findMessageById(this._replyContextId);
+          if (msg) this.revealReplyContext(msg);
+        }
+        this._resetOverlayScroll();
+      };
+      this.$nextTick(refresh);
       if (!this.embedded) {
-        setTimeout(() => { this.adaptToKeyboard(); this.scrollBottom(false); }, 350);
+        setTimeout(refresh, 350);
       }
+    },
+    _resetOverlayScroll() {
+      // Le focus du champ ne doit pas faire défiler la page :
+      // seul le fil défile, au-dessus de la saisie.
+      const room = this.$el;
+      if (room && room.scrollTop) room.scrollTop = 0;
+      const main = room && room.closest ? room.closest('main') : null;
+      if (main && main.scrollTop) main.scrollTop = 0;
+      if (document.documentElement.scrollTop) document.documentElement.scrollTop = 0;
+      if (document.body.scrollTop) document.body.scrollTop = 0;
+    },
+    revealReplyContext(msg) {
+      // Le message auquel on répond, et celui juste avant, restent
+      // au-dessus de la fenêtre de saisie.
+      if (this.embedded || !msg || !msg.id) return;
+      const thread = this.$refs.thread;
+      const composer = this.$refs.composer;
+      if (!thread || !composer) return;
+      const limit = composer.getBoundingClientRect().top - 8;
+      const list = this.threadList || [];
+      const idx = list.findIndex((m) => Number(m.id) === Number(msg.id));
+      const ids = [];
+      if (idx > 0 && list[idx - 1] && list[idx - 1].id) ids.push(list[idx - 1].id);
+      ids.push(msg.id);
+      let delta = 0;
+      ids.forEach((id) => {
+        const el = document.getElementById('chat-msg-' + id);
+        if (!el) return;
+        const covered = el.getBoundingClientRect().bottom - limit;
+        if (covered > delta) delta = covered;
+      });
+      if (delta > 1) thread.scrollTop += delta;
     },
     _composerChromeHeight(el) {
       const composer = this.$refs.composer;
@@ -3023,26 +3101,13 @@ function chatRoom(cfg) {
       /* Salon embarqué : la page défile, le champ suit tout le texte. */
       if (this.embedded) return 100000;
       const vv = window.visualViewport;
-      const viewTop = vv ? vv.offsetTop : 0;
       const viewH = (vv && vv.height) ? vv.height : window.innerHeight;
-      const viewBottom = viewTop + viewH;
-      let reservedTop = viewTop;
-      /* Clavier ouvert : tout le viewport visuel est pour la saisie.
-         Sinon on réserve la barre du salon seulement si elle laisse
-         vraiment de la place — un rect trop bas figeait le champ à une ligne. */
-      if (!this.keyboardOpen) {
-        const room = this.$el;
-        const bar = room && room.querySelector('.chat-room__bar');
-        if (bar && bar.offsetParent !== null) {
-          const barBottom = bar.getBoundingClientRect().bottom;
-          if (barBottom > viewTop + 8 && barBottom < viewBottom - 180) {
-            reservedTop = Math.max(reservedTop, barBottom);
-          }
-        }
-      }
+      /* Le fil doit rester scrollable pendant la saisie : ~6 lignes,
+         et jamais plus d’un tiers de l’écran visible. */
+      const lineCap = 148;
       const chrome = this._composerChromeHeight(el);
-      const available = viewBottom - reservedTop - chrome - 8;
-      return Math.max(44, Math.floor(available));
+      const shareCap = Math.floor(viewH * 0.32) - chrome;
+      return Math.max(44, Math.min(lineCap, Math.max(44, shareCap)));
     },
     _ensureEditorMirror() {
       if (this._editorMirror && this._editorMirror.isConnected) return this._editorMirror;
@@ -3077,6 +3142,9 @@ function chatRoom(cfg) {
     autoGrow() {
       const el = this.$refs.input;
       if (!el) return;
+      const stick = this._stickToBottom != null
+        ? this._stickToBottom
+        : (!this.embedded && !this._replyContextId && this.isNearBottom(160));
       const cap = this.editorHeightCap(el);
       let contentH = this._editorContentHeight(el);
       if (!contentH) {
@@ -3110,6 +3178,9 @@ function chatRoom(cfg) {
       /* Tout le texte tient : ne pas garder le scroll qui masquait le début. */
       if (!overflows) el.scrollTop = 0;
       this.measureComposer();
+      /* Déjà en bas : le dernier message reste visible quand le champ grandit.
+         Plus haut dans le fil : on ne ramène pas l’utilisateur. */
+      if (stick) this.scrollBottom(true);
     },
     formatFileSize(bytes) {
       const n = Number(bytes) || 0;
@@ -3291,6 +3362,123 @@ function chatRoom(cfg) {
       }
       this.busyReact = null;
     },
+    avatarInitials(name) {
+      const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) return '?';
+      const first = parts[0].charAt(0);
+      const last = parts.length > 1 ? parts[parts.length - 1].charAt(0) : '';
+      return (first + last).toUpperCase();
+    },
+    showAuthorAvatar(index) {
+      const list = this.threadList || [];
+      const msg = list[index];
+      if (!msg || msg.deleted || msg.hidden || msg.highlight) return false;
+      if (Number(msg.author_id) === Number(this.currentUserId)) return false;
+      for (let i = index - 1; i >= 0; i--) {
+        const prev = list[i];
+        if (!prev || prev.deleted || prev.hidden) continue;
+        return Number(prev.author_id) !== Number(msg.author_id) || !!prev.highlight;
+      }
+      return true;
+    },
+    openMyAvatar() {
+      this.avatarError = '';
+      this.avatarSheet = {
+        name: this.myName || 'Moi',
+        url: this.myAvatarUrl || '',
+        initials: this.avatarInitials(this.myName),
+        mine: true,
+      };
+    },
+    openAvatar(msg) {
+      if (!msg) return;
+      const mine = Number(msg.author_id) === Number(this.currentUserId);
+      this.avatarError = '';
+      this.avatarSheet = {
+        name: mine ? (this.myName || msg.author_name || '') : (msg.author_name || ''),
+        url: mine ? (this.myAvatarUrl || msg.author_avatar_url || '') : (msg.author_avatar_url || ''),
+        initials: this.avatarInitials(mine ? this.myName : msg.author_name),
+        mine: mine,
+      };
+    },
+    closeAvatarSheet() {
+      if (this.avatarBusy) return;
+      this.avatarSheet = null;
+      this.avatarError = '';
+    },
+    pickAvatar() {
+      const input = this.$refs.avatarInput;
+      if (input) input.click();
+    },
+    _applyMyAvatar(url) {
+      this.myAvatarUrl = url || '';
+      const mine = Number(this.currentUserId);
+      const patch = (list) => {
+        (list || []).forEach((m) => {
+          if (m && Number(m.author_id) === mine) m.author_avatar_url = url || '';
+        });
+      };
+      patch(this.messages);
+      patch(this.archiveMessages);
+      if (this.avatarSheet && this.avatarSheet.mine) {
+        this.avatarSheet.url = url || '';
+      }
+    },
+    async onAvatarFile(ev) {
+      const input = ev && ev.target;
+      const file = input && input.files && input.files[0];
+      if (input) input.value = '';
+      if (!file || !this.avatarUploadUrl) return;
+      this.avatarBusy = true;
+      this.avatarError = '';
+      const fd = new FormData();
+      fd.append('avatar', file);
+      try {
+        const r = await fetch(this.avatarUploadUrl, {
+          method: 'POST',
+          headers: {
+            'X-CSRFToken': this.csrfToken,
+            'Accept': 'application/json',
+          },
+          body: fd,
+        });
+        const data = await r.json();
+        if (!r.ok || !data.ok) {
+          this.avatarError = (data && data.error) || 'Envoi impossible';
+        } else {
+          this._applyMyAvatar(data.url || '');
+        }
+      } catch (e) {
+        this.avatarError = 'Envoi impossible';
+      }
+      this.avatarBusy = false;
+    },
+    async clearAvatar() {
+      if (!this.avatarUploadUrl || this.avatarBusy) return;
+      this.avatarBusy = true;
+      this.avatarError = '';
+      const fd = new FormData();
+      fd.append('action', 'clear');
+      try {
+        const r = await fetch(this.avatarUploadUrl, {
+          method: 'POST',
+          headers: {
+            'X-CSRFToken': this.csrfToken,
+            'Accept': 'application/json',
+          },
+          body: fd,
+        });
+        const data = await r.json();
+        if (!r.ok || !data.ok) {
+          this.avatarError = (data && data.error) || 'Retrait impossible';
+        } else {
+          this._applyMyAvatar('');
+        }
+      } catch (e) {
+        this.avatarError = 'Retrait impossible';
+      }
+      this.avatarBusy = false;
+    },
     formatTime(iso) {
       try {
         const d = new Date(iso);
@@ -3322,6 +3510,7 @@ function chatRoom(cfg) {
     _resetComposer() {
       this.body = '';
       this.replyTo = null;
+      this._replyContextId = null;
       this.editingId = null;
       this.editPreview = '';
       this.editingAttachments = [];

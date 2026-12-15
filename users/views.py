@@ -6,11 +6,12 @@ from django.contrib import messages
 from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.http import HttpRequest, HttpResponse
+from django.http import FileResponse, HttpRequest, HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_POST
 
+from .avatars import avatar_url, clear_avatar, save_avatar
 from .forms import (
     IdentifierAuthenticationForm,
     NewPasswordForm,
@@ -235,6 +236,62 @@ def logout_view(request: HttpRequest) -> HttpResponse:
     return redirect("home")
 
 
+def _wants_json(request: HttpRequest) -> bool:
+    accept = request.headers.get("Accept", "")
+    return "application/json" in accept
+
+
+@login_required
+@require_POST
+def avatar_upload(request: HttpRequest) -> HttpResponse:
+    """Enregistre ou retire la petite photo du compte."""
+    wants_json = _wants_json(request)
+    if request.POST.get("action") == "clear":
+        clear_avatar(request.user)
+        if wants_json:
+            return JsonResponse({"ok": True, "url": ""})
+        messages.success(request, "Photo retirée.")
+        return redirect("account_home")
+
+    uploaded = request.FILES.get("avatar")
+    if not uploaded:
+        error = "Choisissez une photo."
+        if wants_json:
+            return JsonResponse({"ok": False, "error": error}, status=400)
+        messages.error(request, error)
+        return redirect("account_home")
+    try:
+        url = save_avatar(request.user, uploaded)
+    except ValueError as exc:
+        if wants_json:
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+        messages.error(request, str(exc))
+        return redirect("account_home")
+    if wants_json:
+        return JsonResponse({"ok": True, "url": url})
+    messages.success(request, "Photo enregistrée.")
+    return redirect("account_home")
+
+
+@login_required
+def avatar_image(request: HttpRequest, user_id: int) -> HttpResponse:
+    """Sert la photo. Réservée au propriétaire et aux accès planning."""
+    if request.user.pk != user_id and not user_can_access_planning(request.user):
+        return HttpResponseForbidden("Accès refusé.")
+    user = get_object_or_404(User, pk=user_id)
+    if not user.avatar:
+        return HttpResponse(status=404)
+    try:
+        handle = user.avatar.open("rb")
+    except OSError:
+        return HttpResponse(status=404)
+    response = FileResponse(handle, content_type="image/webp")
+    response["Cache-Control"] = "private, max-age=86400"
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Content-Security-Policy"] = "default-src 'none'"
+    return response
+
+
 @login_required
 def account_home(request: HttpRequest) -> HttpResponse:
     from feedback.services.page_feedback import (
@@ -335,6 +392,7 @@ def account_home(request: HttpRequest) -> HttpResponse:
         }
     context = {
         "roles": [ROLE_LABELS[r] for r in roles if r in ROLE_LABELS],
+        "avatar_src": avatar_url(request.user),
         "can_planning": can_planning,
         "can_members": user_can_access_member_area(request.user),
         "staff_notify_form": staff_notify_form,

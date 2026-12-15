@@ -26,6 +26,9 @@ server {
     location ^~ /media/chat/ {
         return 403;
     }
+    location ^~ /media/avatars/ {
+        return 403;
+    }
     location ^~ /media/repertoire/ {
         return 403;
     }
