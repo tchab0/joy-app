@@ -525,12 +525,14 @@
   </div>
 </section>
 
+{% if prochains %}
 <section class="concerts-home section" id="prochains-concerts">
   <div class="container">
     <h2 class="section-title">Prochains concerts</h2>
     {% include "core/blocks/_concerts_list.html" %}
   </div>
 </section>
+{% endif %}
 
 {% if prochains %}
 <a href="#prochains-concerts" class="home-scroll-cue" id="home-scroll-cue">

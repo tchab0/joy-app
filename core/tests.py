@@ -1,14 +1,15 @@
 from pathlib import Path
 from datetime import timedelta
 
-from django.test import RequestFactory, TestCase, override_settings
+from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.template.loader import render_to_string
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
-from django.core.files.uploadedfile import SimpleUploadedFile
 
 from core.media_pending import invalidate_pending_media_count
-from core.models import EvenementMedia, MediaItem
+from core.models import EvenementMedia, MediaItem, PageBlock, SitePage
 from core.views import (
     _compress_then_notify_staff,
     _notifier_admin,
@@ -579,3 +580,51 @@ class AdminMediaAttachChoicesTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.media.refresh_from_db()
         self.assertIsNone(self.media.evenement_id)
+
+
+class HomeUpcomingConcertsTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        page = SitePage.objects.get(slug="accueil")
+        if not page.blocks.filter(type=PageBlock.TYPE_CONCERTS, visible=True).exists():
+            PageBlock.objects.create(
+                page=page,
+                type=PageBlock.TYPE_CONCERTS,
+                titre_admin="Prochains concerts",
+                ordre=1,
+                visible=True,
+                contenu={"titre": "Prochains concerts", "limit": 3},
+            )
+
+    def test_hides_upcoming_concerts_section_when_none(self):
+        r = self.client.get(reverse("home"))
+        self.assertEqual(r.status_code, 200)
+        self.assertNotContains(r, 'id="prochains-concerts"')
+        self.assertNotContains(r, "Prochains concerts")
+        self.assertNotContains(r, "revenez bientôt")
+
+    def test_shows_upcoming_concerts_section_when_any(self):
+        from datetime import datetime, time
+
+        from events.models import Event, EventType, Venue
+
+        venue = Venue.objects.create(nom="Salle municipale", ville="La Roche-sur-Yon")
+        concert_type = EventType.objects.create(nom="Concert")
+        when = timezone.make_aware(
+            datetime.combine(timezone.localdate() + timedelta(days=14), time(20, 30))
+        )
+        Event.objects.create(
+            titre="Swing de Noël",
+            type=concert_type,
+            venue=venue,
+            date_debut=when,
+            statut=Event.Statut.CONFIRME,
+            public=True,
+        )
+        cache.clear()
+
+        r = self.client.get(reverse("home"))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'id="prochains-concerts"')
+        self.assertContains(r, "Prochains concerts")
+        self.assertContains(r, "Swing de Noël")
