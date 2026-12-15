@@ -489,6 +489,11 @@ class ChatCoreTests(TestCase):
         self.assertContains(r, "Festival Test")
         self.assertContains(r, "Voir le détail planning")
         self.assertContains(r, reverse("planning:event_detail", args=[event.pk]))
+        self.assertContains(
+            r,
+            f'class="chat-room__home" href="{reverse("planning:dashboard")}"',
+        )
+        self.assertContains(r, "Retour au planning")
 
     def test_composer_send_stays_visible_when_tools_hide(self):
         """Envoyer reste hors x-show des outils (clavier / mobile)."""
