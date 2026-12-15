@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 
+from django.conf import settings
 from django.core.cache import cache
 from django.http import HttpRequest
 
@@ -72,14 +73,28 @@ def honeypot_triggered(request: HttpRequest) -> bool:
 
 def mutate_fingerprint(request: HttpRequest) -> str:
     """Empreinte stable d’une requête mutante (méthode + chemin + corps)."""
+    length_raw = request.META.get("CONTENT_LENGTH") or ""
+    try:
+        length = int(length_raw)
+    except (TypeError, ValueError):
+        length = 0
+    ctype = (getattr(request, "content_type", "") or "").lower()
+    max_mem = getattr(settings, "DATA_UPLOAD_MAX_MEMORY_SIZE", None)
+    # request.body charge tout le corps et lève RequestDataTooBig au-delà
+    # de DATA_UPLOAD_MAX_MEMORY_SIZE (2,5 Mo par défaut). Un PDF de chat
+    # passait alors en 400 avant la limite métier.
+    if (
+        max_mem is not None
+        and length > max_mem
+        and "multipart/form-data" in ctype
+    ):
+        return f"{request.method}:{request.path}:{length}:multipart"
     raw = getattr(request, "body", b"") or b""
-    # Limite la taille hashée (uploads).
     sample = raw[:65536]
     body_digest = hashlib.sha256(sample).hexdigest()[:20]
-    length = request.META.get("CONTENT_LENGTH") or len(raw)
-    return (
-        f"{request.method}:{request.path}:{length}:{body_digest}"
-    )
+    if not length_raw:
+        length_raw = str(len(raw))
+    return f"{request.method}:{request.path}:{length_raw}:{body_digest}"
 
 
 def claim_mutating_request(

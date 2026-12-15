@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import RequestFactory, TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
 from core import ratelimit
@@ -96,3 +97,17 @@ class DenyDuplicateSubmitMiddlewareTests(TestCase):
         self.assertNotEqual(r1.status_code, 409)
         self.assertEqual(r2.status_code, 409)
         self.assertTrue(r2.json().get("duplicate"))
+
+    @override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=100)
+    def test_large_multipart_fingerprint_does_not_read_body(self):
+        upload = SimpleUploadedFile(
+            "score.pdf", b"%PDF" + b"a" * 500, content_type="application/pdf"
+        )
+        request = RequestFactory().post(
+            "/chat/1/api/send/",
+            {"body": "bonjour", "files": upload},
+        )
+        fp = ratelimit.mutate_fingerprint(request)
+        self.assertTrue(fp.endswith(":multipart"))
+        self.assertEqual(request.POST["body"], "bonjour")
+        self.assertEqual(request.FILES["files"].name, "score.pdf")

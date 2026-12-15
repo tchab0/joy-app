@@ -88,8 +88,9 @@ CHANNEL_LAYERS = {
     },
 }
 
+# 20 Mo : PDF et autres pièces jointes du chat.
 CHAT_ATTACHMENT_MAX_BYTES = int(
-    os.environ.get("CHAT_ATTACHMENT_MAX_BYTES", str(25 * 1024 * 1024))
+    os.environ.get("CHAT_ATTACHMENT_MAX_BYTES", str(20 * 1024 * 1024))
 )
 CHAT_ATTACHMENT_MAX_COUNT = int(os.environ.get("CHAT_ATTACHMENT_MAX_COUNT", "20"))
 CHAT_DIGEST_INTERVAL_MINUTES = int(os.environ.get("CHAT_DIGEST_INTERVAL_MINUTES", "30"))

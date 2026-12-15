@@ -458,7 +458,7 @@
                 title="Mentionner">
           @
         </button>
-        <label class="chat-attach" aria-label="Joindre un fichier">
+        <label class="chat-attach" aria-label="Joindre un fichier, {{ attachment_max_mo|default:20 }} Mo maximum" title="PDF, images, audio… — {{ attachment_max_mo|default:20 }} Mo maximum">
           📎
           <input type="file" x-ref="files" multiple
                  accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.txt,.zip,.mp3,.wav,.m4a"

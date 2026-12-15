@@ -2066,6 +2066,14 @@ def broadcast_reaction(room: ChatRoom, message_id: int, likes: int) -> None:
     )
 
 
+def _reject_oversized_chat_file(f, max_bytes: int) -> None:
+    if getattr(f, "size", 0) <= max_bytes:
+        return
+    name = getattr(f, "name", "fichier")
+    mo = max(1, round(max_bytes / (1024 * 1024)))
+    raise ValueError(f"Le fichier {name} dépasse la limite de {mo} Mo.")
+
+
 def _validate_chat_file(f) -> tuple[str, str]:
     """Return (safe_ext, content_type) or raise ValueError."""
     name = getattr(f, "name", "fichier") or "fichier"
@@ -2164,15 +2172,13 @@ def post_message(
     if require_thread and thread_event is None:
         raise ValueError("Choisissez une date de répétition pour publier.")
 
-    max_bytes = getattr(settings, "CHAT_ATTACHMENT_MAX_BYTES", 25 * 1024 * 1024)
+    max_bytes = getattr(settings, "CHAT_ATTACHMENT_MAX_BYTES", 20 * 1024 * 1024)
     max_count = getattr(settings, "CHAT_ATTACHMENT_MAX_COUNT", 20)
     if len(files) > max_count:
         raise ValueError(f"Maximum {max_count} pièces jointes par message.")
     validated: list[tuple[object, str, str]] = []
     for f in files:
-        if f.size > max_bytes:
-            name = getattr(f, "name", "fichier")
-            raise ValueError(f"Le fichier {name} dépasse la limite.")
+        _reject_oversized_chat_file(f, max_bytes)
         ext, content_type = _validate_chat_file(f)
         validated.append((f, ext, content_type))
 
@@ -2242,13 +2248,11 @@ def edit_message(
     if message.author_id != getattr(editor, "pk", None):
         raise ValueError("Seul l’auteur peut modifier ce message.")
 
-    max_bytes = getattr(settings, "CHAT_ATTACHMENT_MAX_BYTES", 25 * 1024 * 1024)
+    max_bytes = getattr(settings, "CHAT_ATTACHMENT_MAX_BYTES", 20 * 1024 * 1024)
     max_count = getattr(settings, "CHAT_ATTACHMENT_MAX_COUNT", 20)
     validated: list[tuple[object, str, str]] = []
     for f in files:
-        if f.size > max_bytes:
-            name = getattr(f, "name", "fichier")
-            raise ValueError(f"Le fichier {name} dépasse la limite.")
+        _reject_oversized_chat_file(f, max_bytes)
         ext, content_type = _validate_chat_file(f)
         validated.append((f, ext, content_type))
 
@@ -2748,6 +2752,16 @@ def build_room_embed_context(
             "Proposez un morceau… (votez avec 👍)"
             if is_rehearsal_room
             else "Message… — @ pour mentionner"
+        ),
+        "attachment_max_bytes": int(
+            getattr(settings, "CHAT_ATTACHMENT_MAX_BYTES", 20 * 1024 * 1024)
+        ),
+        "attachment_max_mo": max(
+            1,
+            round(
+                int(getattr(settings, "CHAT_ATTACHMENT_MAX_BYTES", 20 * 1024 * 1024))
+                / (1024 * 1024)
+            ),
         ),
         "embedded": True,
         "compact": bool(compact),

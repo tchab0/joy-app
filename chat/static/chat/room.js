@@ -53,6 +53,7 @@ function chatRoom(cfg) {
     embedded: !!cfg.embedded,
     initialLastReadAt: cfg.initialLastReadAt || null,
     composerPlaceholder: cfg.composerPlaceholder || 'Message… — @ pour mentionner',
+    attachmentMaxBytes: Number(cfg.attachmentMaxBytes) || (20 * 1024 * 1024),
     isRehearsalRoom: !!cfg.isRehearsalRoom,
     threadsMode: !!cfg.threadsMode,
     activeThreadEventId: cfg.activeThreadEventId != null ? cfg.activeThreadEventId : null,
@@ -2282,6 +2283,7 @@ function chatRoom(cfg) {
       if (!list.length) return;
       this.composerToolsOpen = true;
       const maxCount = 20;
+      const maxBytes = this.attachmentMaxBytes || (20 * 1024 * 1024);
       const keptExisting = (this.editingId && this.editingAttachments)
         ? this.editingAttachments.length
         : 0;
@@ -2290,9 +2292,14 @@ function chatRoom(cfg) {
       );
       const added = [];
       let hitCap = false;
+      let tooBig = false;
       list.forEach((file, i) => {
         const sig = file.name + '|' + file.size + '|' + file.lastModified;
         if (existing.has(sig)) return;
+        if (file.size > maxBytes) {
+          tooBig = true;
+          return;
+        }
         if (keptExisting + (this.pendingFiles || []).length + added.length >= maxCount) {
           hitCap = true;
           return;
@@ -2310,6 +2317,10 @@ function chatRoom(cfg) {
       });
       if (added.length) {
         this.pendingFiles = (this.pendingFiles || []).concat(added);
+      }
+      if (tooBig) {
+        const mo = Math.max(1, Math.round(maxBytes / (1024 * 1024)));
+        window.alert('Fichier trop lourd (maximum ' + mo + ' Mo).');
       }
       if (hitCap) {
         window.alert('Maximum ' + maxCount + ' pièces jointes par message.');

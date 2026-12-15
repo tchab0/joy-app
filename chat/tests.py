@@ -738,6 +738,40 @@ class ChatCoreTests(TestCase):
         )
         self.assertEqual(msg3.attachments.count(), 2)
 
+    def test_attachment_over_20mb_is_rejected(self):
+        room = ensure_orchestra_room()
+        sync_musician_to_orchestra(self.musician)
+        limit = 2 * 1024 * 1024
+        f = SimpleUploadedFile(
+            "trop-gros.pdf",
+            b"%PDF" + b"x" * limit,
+            content_type="application/pdf",
+        )
+        with override_settings(CHAT_ATTACHMENT_MAX_BYTES=limit):
+            with self.assertRaises(ValueError) as ctx:
+                post_message(room=room, author=self.musician, body="", files=[f])
+        self.assertIn("2 Mo", str(ctx.exception))
+
+    @override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=512)
+    def test_pdf_above_django_memory_limit_uploads(self):
+        """Le middleware ne doit pas rejeter un PDF > DATA_UPLOAD_MAX_MEMORY_SIZE."""
+        room = ensure_orchestra_room()
+        sync_musician_to_orchestra(self.musician)
+        payload = b"%PDF-1.4 " + (b"x" * 2000)
+        upload = SimpleUploadedFile(
+            "partition.pdf", payload, content_type="application/pdf"
+        )
+        client = Client()
+        client.login(username="chat_musi", password="pass")
+        response = client.post(
+            reverse("chat:api_send", args=[room.pk]),
+            {"body": "partition", "files": upload},
+        )
+        self.assertEqual(response.status_code, 200, response.content[:400])
+        data = response.json()
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["message"]["attachments"][0]["name"], "partition.pdf")
+
     def test_pdf_attachment_download_vs_inline_preview(self):
         """PDF chat : téléchargement octet-stream ; inline pour la modale."""
         room = ensure_orchestra_room()
