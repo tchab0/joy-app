@@ -73,6 +73,7 @@ def nav_access(request):
             },
             "show_coulisses_unread_banner": False,
             "pending_media_count": 0,
+            "joy_chat_fab": None,
         }
 
     from users.tour_service import build_tour_config
@@ -131,6 +132,12 @@ def nav_access(request):
             )
             unread_inbox_banner = group_unread_inbox_for_banner(unread_inbox)
 
+    joy_chat_fab = None
+    if show_musician_nav and not (ns == "chat" and url_name == "room"):
+        from chat.services import joy_chat_fab_for_user
+
+        joy_chat_fab = joy_chat_fab_for_user(user)
+
     is_staff = bool(user.is_staff or user.is_superuser)
     force_staff_surface = bool(getattr(request, "joy_force_staff_surface", False))
     pending_media_count = 0
@@ -160,4 +167,5 @@ def nav_access(request):
             show_musician_nav and unread_inbox and in_coulisses
         ),
         "pending_media_count": pending_media_count,
+        "joy_chat_fab": joy_chat_fab,
     }

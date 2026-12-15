@@ -247,6 +247,21 @@ _FRENCH_MONTHS = (
     "Novembre",
     "Décembre",
 )
+_FRENCH_MONTHS_SHORT = (
+    "",
+    "Janv.",
+    "Févr.",
+    "Mars",
+    "Avr.",
+    "Mai",
+    "Juin",
+    "Juil.",
+    "Août",
+    "Sept.",
+    "Oct.",
+    "Nov.",
+    "Déc.",
+)
 _WEEKDAY_LABELS = ("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
 
 
@@ -524,6 +539,8 @@ class PlanningYearCalendarView(MusicianRequiredMixin, TemplateView):
         need_form_data = can_propose
         start_label = f"{_FRENCH_MONTHS[start_month]} {year}"
         end_label = f"{_FRENCH_MONTHS[end_month]} {end_year}"
+        start_label_short = f"{_FRENCH_MONTHS_SHORT[start_month]} {year}"
+        end_label_short = f"{_FRENCH_MONTHS_SHORT[end_month]} {end_year}"
         months = _build_rolling_calendar(
             year, start_month, events_by_day, count=12, user=user
         )
@@ -541,6 +558,7 @@ class PlanningYearCalendarView(MusicianRequiredMixin, TemplateView):
                 "next_year": year + 1,
                 "start_month": start_month,
                 "range_label": f"{start_label} — {end_label}",
+                "range_label_short": f"{start_label_short} — {end_label_short}",
                 "weekday_labels": _WEEKDAY_LABELS,
                 "months": months,
                 "calendar_presence_map": calendar_presence_map,

@@ -34,39 +34,16 @@
 
   {% include "planning/_module_nav.html" with active="calendrier" %}
 
-  <p class="pl-row__meta" style="margin:0 0 .9rem">
-    <a href="{% url 'account_home' %}#agenda-perso" style="color:var(--accent)">Synchro agenda perso</a>
-    — abonner Google / Apple / Outlook (sans les répés).
-  </p>
+  {% include "planning/_calendar_sync_hint.html" %}
 
   <div class="pl-year-nav">
-    <a class="pl-btn" href="?year={{ prev_year }}" aria-label="Période précédente">← {{ prev_year }}</a>
-    <span class="pl-year-nav__current">{{ range_label }}</span>
-    <a class="pl-btn" href="?year={{ next_year }}" aria-label="Période suivante">{{ next_year }} →</a>
+    <a class="pl-btn" href="?year={{ prev_year }}" aria-label="Période précédente, {{ prev_year }}">← {{ prev_year }}</a>
+    <span class="pl-year-nav__current">
+      <span class="pl-year-nav__short">{{ range_label_short }}</span>
+      <span class="pl-year-nav__full">{{ range_label }}</span>
+    </span>
+    <a class="pl-btn" href="?year={{ next_year }}" aria-label="Période suivante, {{ next_year }}">{{ next_year }} →</a>
   </div>
-
-  <div class="pl-layers" role="group" aria-label="Calques du calendrier">
-    <button type="button" class="pl-layers__btn" :class="layer === 'all' && 'is-active'" @click="setLayer('all')" aria-label="Tout">Tout</button>
-    <button type="button" class="pl-layers__btn" :class="layer === 'confirmed' && 'is-active'" @click="setLayer('confirmed')" aria-label="Confirmés"><span class="pl-layers__short">Conf.</span><span class="pl-layers__full">Confirmés</span></button>
-    <button type="button" class="pl-layers__btn" :class="layer === 'proposals' && 'is-active'" @click="setLayer('proposals')" aria-label="Propositions"><span class="pl-layers__short">Prop.</span><span class="pl-layers__full">Propositions</span></button>
-    <button type="button" class="pl-layers__btn" :class="layer === 'rehearsals' && 'is-active'" @click="setLayer('rehearsals')" aria-label="Répétitions"><span class="pl-layers__short">Répét.</span><span class="pl-layers__full">Répétitions</span></button>
-  </div>
-  <ul class="pl-legend" aria-label="Légende">
-    <li class="pl-legend__item"><span class="pl-legend__swatch pl-legend__swatch--confirmed" aria-hidden="true"></span> Confirmé (date retenue)</li>
-    <li class="pl-legend__item"><span class="pl-legend__swatch pl-legend__swatch--proposal" aria-hidden="true"></span> Proposition (sondage en cours)</li>
-    <li class="pl-legend__item"><span class="pl-legend__swatch pl-legend__swatch--rehearsal" aria-hidden="true"></span> Répétition</li>
-    <li class="pl-legend__item"><span class="pl-cal__dot pl-cal__dot--present" aria-hidden="true"></span> Présent</li>
-    <li class="pl-legend__item"><span class="pl-cal__dot pl-cal__dot--absent" aria-hidden="true"></span> Absent</li>
-    <li class="pl-legend__item"><span class="pl-legend__swatch pl-legend__swatch--needs-response" aria-hidden="true"></span> Réponse attendue</li>
-  </ul>
-  <details class="pl-guide" style="padding:.45rem .8rem;margin:0 0 .9rem">
-    <summary class="pl-guide__summary" style="font-size:.83rem">Comprendre les propositions, sondages et événements confirmés</summary>
-    <p class="pl-guide__text" style="margin-top:.35rem;font-size:.83rem">
-      <strong style="color:var(--text)">Proposition :</strong> date à l’étude — votez uniquement dans le sondage de disponibilité. Tant qu’un sondage n’est pas lancé par le staff, seuls l’auteur et le staff voient la proposition.<br>
-      <strong style="color:var(--text)">Confirmé :</strong> date retenue par le staff — vos votes au sondage deviennent automatiquement votre présence, modifiable ensuite sur la fiche.<br>
-      <strong style="color:var(--text)">Répétition :</strong> présence prévue par défaut ; signalez simplement une absence en cas d’empêchement.
-    </p>
-  </details>
 
   <div class="pl-year">
     {% for month in months %}
@@ -493,10 +470,7 @@ window.addEventListener('load', () => {
 }, { once: true });
 
 function yearCalendar({ canCreate, canCreateRehearsal, year, rehearsalCreateUrl }) {
-  let savedLayer = 'all';
-  try { savedLayer = localStorage.getItem('pl-cal-layer') || 'all'; } catch (e) {}
-  // Migration ancien calque « concerts » → « confirmed »
-  if (savedLayer === 'concerts') savedLayer = 'confirmed';
+  try { localStorage.removeItem('pl-cal-layer'); } catch (e) {}
   let initialPresence = {};
   try {
     const el = document.getElementById('pl-cal-presence-data');
@@ -509,7 +483,7 @@ function yearCalendar({ canCreate, canCreateRehearsal, year, rehearsalCreateUrl 
     rehearsalCreateUrl,
     presenceByDay: initialPresence,
     staffUi: !document.body.classList.contains('joy-mode-musician'),
-    layer: savedLayer,
+    layer: 'all',
     selectedDay: (new URLSearchParams(window.location.search)).get('day') || null,
     hoverDay: null,
     modalOpen: false,

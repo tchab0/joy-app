@@ -1,0 +1,14 @@
+{% if "planning.calendar_sync_hint" not in dismissed_page_leads %}
+<p class="pl-sync-hint" x-data="{ gone: false }" x-show="!gone" x-transition.opacity.duration.200ms>
+  <span class="pl-sync-hint__text">
+    <a href="{% url 'account_home' %}#agenda-perso">Synchro agenda perso</a>
+    — abonner Google / Apple / Outlook (sans les répés).
+  </span>
+  <button type="button"
+          class="pl-sync-hint__x"
+          aria-label="Masquer ce rappel"
+          @click="gone = true; fetch('{% url 'account_page_lead_dismiss' %}', {method:'POST', headers:{'X-CSRFToken':'{{ csrf_token }}','Content-Type':'application/json'}, body: JSON.stringify({key: 'planning.calendar_sync_hint'})}).catch(function(){})">
+    <span aria-hidden="true">&times;</span>
+  </button>
+</p>
+{% endif %}

@@ -2756,6 +2756,51 @@ def build_room_embed_context(
     }
 
 
+def joy_chat_fab_for_user(user) -> dict | None:
+    """Bouton flottant vers le salon Orchestre.
+
+    ``unread`` = nombre de conversations (salons) avec au moins un message non lu.
+    ``None`` si la personne n’a pas accès au salon.
+    """
+    if not getattr(user, "is_authenticated", False):
+        return None
+    from django.db import OperationalError, ProgrammingError
+
+    try:
+        room = (
+            ChatRoom.objects.filter(kind=ChatRoom.Kind.ORCHESTRA, is_active=True)
+            .order_by("pk")
+            .only("pk")
+            .first()
+        )
+        if room is None:
+            if not getattr(user, "is_musician", False):
+                return None
+            room = ensure_orchestra_room()
+        if getattr(user, "is_musician", False) and active_membership(room, user) is None:
+            sync_musician_to_orchestra(user)
+        if not user_can_access_room(user, room):
+            return None
+        unread = (
+            ChatMembership.objects.filter(
+                user=user, left_at__isnull=True, room__is_active=True
+            )
+            .annotate(
+                n=Count(
+                    "room__messages",
+                    filter=unread_messages_filter(),
+                    distinct=True,
+                )
+            )
+            .filter(n__gt=0)
+            .count()
+        )
+    except (ProgrammingError, OperationalError):
+        logger.warning("Bouton Joy Chat indisponible (migration ?)")
+        return None
+    return {"room_id": room.pk, "unread": unread}
+
+
 def unread_count(membership: ChatMembership) -> int:
     qs = ChatMessage.objects.filter(
         room_id=membership.room_id, deleted_at__isnull=True

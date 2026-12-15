@@ -49,9 +49,9 @@
 
     {% if can_planning and calendar_feeds %}
     <div class="account-block" id="agenda-perso">
-      <h2 class="account-heading">Agenda perso</h2>
+      <h2 class="account-heading">Synchro agenda perso</h2>
       <p class="account-desc">
-        Abonnez votre Google Agenda, Apple ou Outlook aux dates JOY
+        Abonnez Google Agenda, Apple ou Outlook aux dates JOY
         (concerts confirmés, sans les répétitions). Les agendas se mettent à jour seuls.
       </p>
       <div class="account-cal-feeds">
@@ -119,6 +119,9 @@
     <div class="account-block">
       <h2 class="account-heading">Réglages</h2>
       <div class="account-actions" data-tour="account-replay">
+        {% if can_planning %}
+        <a class="btn btn-outline" href="#agenda-perso">Synchro agenda</a>
+        {% endif %}
         <a class="btn btn-outline" href="{% url 'account_security' %}">Sécurité &amp; 2FA</a>
         <a class="btn btn-outline" href="{% url 'account_notifications' %}">Mes notifications{% if unread_notifications %} ({{ unread_notifications }}){% endif %}</a>
         {% if can_planning or request.user.is_staff or request.user.is_superuser %}
@@ -237,6 +240,16 @@
   .account-actions {
     display: flex; flex-wrap: wrap; gap: .75rem;
   }
+  .account-cal-feed .account-actions {
+    flex-direction: column;
+  }
+  .account-cal-feed .account-actions .btn {
+    width: 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
   .account-check {
     display: flex; align-items: flex-start; gap: .75rem;
     color: var(--text); cursor: pointer;
@@ -314,6 +327,8 @@
       grid-template-columns: 1fr 1fr;
       gap: 1rem;
     }
+    .account-cal-feed .account-actions { flex-direction: row; }
+    .account-cal-feed .account-actions .btn { width: auto; }
   }
   .account-logout {
     padding-top: 1rem;

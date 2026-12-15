@@ -16,6 +16,7 @@ from users.roles import user_can_access_planning
 PAGE_LEAD_LABELS: dict[str, str] = {
     "planning.dashboard": "Planning — mes dates",
     "planning.calendar": "Planning — calendrier",
+    "planning.calendar_sync_hint": "Synchro agenda perso",
     "planning.propose_event": "Proposer un événement",
     "planning.admin_dashboard": "Staff — tableau de bord",
     "planning.admin_musicians": "Staff — musiciens",

@@ -118,6 +118,30 @@ class DashboardTests(PlanningBaseTestCase):
         self.assertEqual(months[-1]["year"], end_year)
         self.assertEqual(r.context["start_month"], today.month)
         self.assertContains(r, "Répète vendredi")
+        self.assertContains(r, "pl-year-nav__short")
+        self.assertContains(r, "Masquer ce rappel")
+        self.assertContains(r, "Synchro agenda perso")
+
+    def test_calendar_sync_hint_can_be_dismissed(self):
+        self.client.login(username="musi", password="pass12345")
+        dismiss = self.client.post(
+            reverse("account_page_lead_dismiss"),
+            data='{"key":"planning.calendar_sync_hint"}',
+            content_type="application/json",
+        )
+        self.assertEqual(dismiss.status_code, 200)
+        self.musician.refresh_from_db()
+        self.assertIn("planning.calendar_sync_hint", self.musician.dismissed_page_leads or [])
+        r = self.client.get(reverse("planning:dashboard"))
+        self.assertNotContains(r, "Masquer ce rappel")
+        board = self.client.get(reverse("planning:my_board"))
+        self.assertNotContains(board, "Masquer ce rappel")
+        account = self.client.get(reverse("account_home"))
+        self.assertContains(account, "Synchro agenda perso")
+        self.assertContains(account, "S’abonner (webcal)")
+        self.assertNotContains(r, "pl-layers")
+        self.assertNotContains(r, "Comprendre les propositions")
+        self.assertNotContains(r, "Réponse attendue")
 
     def test_rolling_calendar_shifted_year(self):
         self.client.login(username="musi", password="pass12345")
@@ -4481,7 +4505,8 @@ class CalendarFeedIcsTests(PlanningBaseTestCase):
         self.client.login(username="musi", password="pass12345")
         r = self.client.get(reverse("account_home"))
         self.assertEqual(r.status_code, 200)
-        self.assertContains(r, "Agenda perso")
+        self.assertContains(r, "Synchro agenda perso")
+        self.assertContains(r, "S’abonner (webcal)")
         self.assertContains(r, "orchestre.ics")
         self.assertContains(r, "mes-dates.ics")
         old = self.musician.calendar_feed_token

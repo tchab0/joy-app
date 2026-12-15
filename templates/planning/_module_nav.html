@@ -4,7 +4,7 @@ Usage : {% include "planning/_module_nav.html" with active="calendrier" %}
 active : calendrier | mes_dates | repertoire | chat | chat_staff | repes | admin | musiciens | atelier | setlists | medias
 {% endcomment %}
 <nav class="pl-nav" aria-label="Coulisses — planning, répertoire et chat">
-  {# Rangée primaire : Planning | Répertoire | Chat restent côte à côte sur mobile #}
+  {# Mobile : une seule ligne, glisser horizontalement. Desktop : cartes empilées. #}
   <div class="pl-nav__primary">
     <div class="pl-nav__group">
       <div class="pl-nav__group-head">
@@ -63,11 +63,15 @@ active : calendrier | mes_dates | repertoire | chat | chat_staff | repes | admin
   if (nav) {
     var active = nav.querySelector('a.is-active');
     if (active) {
-      /* Si un groupe déborde encore (ex. Staff dense), centrer le lien actif. */
+      /* Amène le lien actif dans la ligne défilante, sans le déplacer s’il est déjà visible. */
       requestAnimationFrame(function () {
         if (nav.scrollWidth <= nav.clientWidth + 1) return;
-        var navMid = nav.getBoundingClientRect().left + nav.clientWidth / 2;
-        var activeMid = active.getBoundingClientRect().left + active.offsetWidth / 2;
+        var navRect = nav.getBoundingClientRect();
+        var activeRect = active.getBoundingClientRect();
+        var pad = 8;
+        if (activeRect.left >= navRect.left + pad && activeRect.right <= navRect.right - pad) return;
+        var navMid = navRect.left + nav.clientWidth / 2;
+        var activeMid = activeRect.left + active.offsetWidth / 2;
         nav.scrollLeft += activeMid - navMid;
       });
     }

@@ -409,6 +409,55 @@
       .nav-links a { padding: .75rem 1.5rem; }
       .nav-burger { display: block; flex-shrink: 0; }
     }
+
+    .joy-chat-fab {
+      position: fixed;
+      right: 1rem;
+      bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+      z-index: 90;
+      width: 4.5rem;
+      height: 4.5rem;
+      border-radius: 50%;
+      background: var(--text);
+      color: #fff;
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      box-shadow: 0 6px 18px rgba(0,0,0,.28);
+      font-family: var(--font-b);
+      font-weight: 700;
+      font-size: .72rem;
+      letter-spacing: .02em;
+      line-height: 1.15;
+    }
+    .joy-chat-fab:hover,
+    .joy-chat-fab:focus-visible {
+      background: #2a2622;
+      color: #fff;
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .joy-chat-fab__label { color: #fff; }
+    .joy-chat-fab__count {
+      position: absolute;
+      top: -.15rem;
+      right: -.15rem;
+      min-width: 1.25rem;
+      height: 1.25rem;
+      padding: 0 .3rem;
+      border-radius: 1rem;
+      background: var(--accent);
+      color: #fff;
+      font-size: .68rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+    }
+    body:has(.chat-room:not(.chat-room--embedded)) .joy-chat-fab { display: none; }
   </style>
   {% block extra_css %}{% endblock %}
 </head>
@@ -510,6 +559,22 @@
   gtag('js', new Date());
   gtag('config', '{{ GA_MEASUREMENT_ID }}', { anonymize_ip: true });
 </script>
+{% endif %}
+{% if joy_chat_fab %}
+<a class="joy-chat-fab"
+   href="{% url 'chat:room' joy_chat_fab.room_id %}"
+   {% if joy_chat_fab.unread == 1 %}
+   aria-label="Joy Chat, 1 conversation non lue"
+   {% elif joy_chat_fab.unread %}
+   aria-label="Joy Chat, {{ joy_chat_fab.unread }} conversations non lues"
+   {% else %}
+   aria-label="Joy Chat, salon orchestre"
+   {% endif %}>
+  <span class="joy-chat-fab__label">Joy<br>Chat</span>
+  {% if joy_chat_fab.unread %}
+  <span class="joy-chat-fab__count" aria-hidden="true">{% if joy_chat_fab.unread > 99 %}99+{% else %}{{ joy_chat_fab.unread }}{% endif %}</span>
+  {% endif %}
+</a>
 {% endif %}
 {% include "includes/_feature_announce.html" %}
 {% if product_tour_config %}

@@ -105,6 +105,43 @@ class ChatCoreTests(TestCase):
         self.assertIsNone(m.left_at)
         self.assertTrue(m.subscribed)
 
+    def test_joy_chat_fab_orchestra_and_unread_conversations(self):
+        room = ensure_orchestra_room()
+        sync_musician_to_orchestra(self.musician)
+        sync_musician_to_orchestra(self.other)
+        client = Client()
+        client.login(username="chat_musi", password="pass")
+        r = client.get(reverse("account_home"))
+        self.assertContains(r, "joy-chat-fab")
+        self.assertContains(r, reverse("chat:room", args=[room.pk]))
+        self.assertContains(r, "salon orchestre")
+        self.assertNotContains(r, "conversation non lue")
+
+        post_message(room=room, author=self.other, body="Salut l’orchestre")
+        r = client.get(reverse("account_home"))
+        self.assertContains(r, "joy-chat-fab__count")
+        self.assertContains(r, ">1<")
+        self.assertContains(r, "1 conversation non lue")
+
+        theme = create_thematic_room(
+            "Balade",
+            musician_users=[self.musician, self.other],
+            created_by=self.other,
+        )
+        post_message(room=theme, author=self.other, body="On y va ?")
+        r = client.get(reverse("account_home"))
+        self.assertContains(r, ">2<")
+        self.assertContains(r, "2 conversations non lues")
+
+        inside = client.get(reverse("chat:room", args=[room.pk]))
+        self.assertEqual(inside.status_code, 200)
+        self.assertNotContains(inside, "aria-label=\"Joy Chat")
+
+        outsider = User.objects.create_user(username="chat_out", password="pass")
+        client.login(username="chat_out", password="pass")
+        r = client.get(reverse("account_home"))
+        self.assertNotContains(r, "aria-label=\"Joy Chat")
+
     def test_staff_room_staff_only(self):
         staff = User.objects.create_user(
             username="chat_staff_room",
