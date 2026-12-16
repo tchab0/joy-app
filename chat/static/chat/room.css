@@ -803,15 +803,17 @@
     width: 100%;
     margin-top: auto;
   }
+  /* Le wrapper est l’item flex du fil (le slot parent est display:contents).
+     fit-content + flex-start : bulle à la largeur du texte, collée à gauche.
+     --mine la pousse à droite. Le hint reste à gauche ; le message translateX. */
   .chat-msg-swipe {
     position: relative;
+    width: fit-content;
     max-width: min(34rem, 94%);
-    align-self: stretch;
+    align-self: flex-start;
   }
   .chat-msg-swipe--mine {
     align-self: flex-end;
-    width: fit-content;
-    max-width: min(34rem, 94%);
   }
   .chat-msg-swipe__hint {
     position: absolute;
@@ -855,8 +857,6 @@
     transition: transform .2s ease;
   }
   .chat-msg--mine {
-    width: fit-content;
-    max-width: 100%;
     background: var(--msg-tint, rgba(var(--accent-rgb), .07));
   }
   .chat-msg--unread:not(.chat-msg--mine):not(.chat-msg--highlight) {

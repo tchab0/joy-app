@@ -607,6 +607,8 @@ class ChatCoreTests(TestCase):
         html = r.content.decode()
         self.assertIn('class="chat-msg-swipe"', html)
         self.assertIn('class="chat-msg-swipe__hint"', html)
+        self.assertIn("chat-msg-swipe--mine", html)
+        self.assertIn("msg.author_id === currentUserId && !msg.highlight", html)
         self.assertIn('aria-label="Répondre"', html)
         root = Path(__file__).resolve().parent
         js = (root / "static" / "chat" / "room.js").read_text()
@@ -615,6 +617,20 @@ class ChatCoreTests(TestCase):
         self.assertIn("room.startReply(msg)", js)
         self.assertIn(".chat-msg-swipe__hint", css)
         self.assertIn(".chat-msg-swipe.is-armed", css)
+        swipe = css.split(".chat-msg-swipe {", 1)[1].split("}", 1)[0]
+        self.assertIn("align-self: flex-start", swipe)
+        self.assertIn("width: fit-content", swipe)
+        self.assertIn("max-width: min(34rem, 94%)", swipe)
+        self.assertNotIn("align-self: stretch", swipe)
+        mine = css.split(".chat-msg-swipe--mine {", 1)[1].split("}", 1)[0]
+        self.assertIn("align-self: flex-end", mine)
+        self.assertNotIn("width:", mine)
+        bubble_mine = css.split(".chat-msg--mine {", 1)[1].split("}", 1)[0]
+        self.assertNotIn("align-self:", bubble_mine)
+        self.assertIn(
+            ".chat-msg-swipe,\n    .chat-msg-swipe--mine { max-width: min(34rem, 78%); }",
+            css,
+        )
 
     def test_room_detail_does_not_leak_history_as_flash(self):
         """Collision django.contrib.messages : l’historique ne doit pas s’afficher en haut."""
