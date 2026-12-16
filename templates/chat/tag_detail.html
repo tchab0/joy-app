@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}#{{ tag.label }} — Chat JOY{% endblock %}
+{% block extra_css %}
+{% include "chat/_room_styles.html" %}
+{% endblock %}
+{% block content %}
+<div class="chat-space">
+  <header class="chat-space__bar">
+    <a class="chat-space__navlink" href="{% url 'chat:list' %}">Salons</a>
+    <h1>#{{ tag.label }}</h1>
+  </header>
+  <p class="chat-space__lead">Fichiers et messages qui portent cette étiquette, dans les salons que vous pouvez ouvrir.</p>
+
+  <section class="chat-space__section" aria-labelledby="tag-files-title">
+    <h2 id="tag-files-title">Fichiers</h2>
+    {% if files %}
+    <div class="chat-space__list">
+      {% for card in files %}
+      {% include "chat/_space_card.html" with show_room=True %}
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="chat-space__empty">Aucun fichier avec cette étiquette.</p>
+    {% endif %}
+  </section>
+
+  <section class="chat-space__section" aria-labelledby="tag-msgs-title">
+    <h2 id="tag-msgs-title">Messages</h2>
+    {% if tag_messages %}
+    <ul class="chat-space__msgs">
+      {% for row in tag_messages %}
+      <li>
+        <a href="{{ row.url }}">
+          <span class="chat-space__msg-room">{{ row.room_title }}</span>
+          <span class="chat-space__msg-body">{{ row.body }}</span>
+          <span class="chat-space__meta">{{ row.author_name }} · {{ row.created_label }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="chat-space__empty">Aucun message avec cette étiquette.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

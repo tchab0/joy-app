@@ -282,6 +282,11 @@
                 <template x-if="!att.is_image && !att.is_pdf">
                   <a :href="att.url" download rel="noopener" x-text="att.name"></a>
                 </template>
+                <button type="button"
+                        class="chat-atts__space"
+                        x-show="thematicSpaces.length"
+                        x-cloak
+                        @click="openSpaceSheet(att)">Vers un espace</button>
               </li>
             </template>
           </ul>
@@ -683,6 +688,44 @@
                 : 'Lancer pour ce salon')"></span>
         </button>
       </div>
+    </div>
+  </div>
+</template>
+<template x-teleport="body">
+  <div class="chat-space-sheet"
+       x-show="spaceOpen"
+       x-cloak
+       @keydown.escape.window="spaceOpen && closeSpaceSheet()">
+    <div class="chat-space-sheet__backdrop" @click="closeSpaceSheet()"></div>
+    <div class="chat-space-sheet__panel" role="dialog" aria-modal="true" aria-labelledby="chat-space-sheet-title" @click.stop>
+      <button type="button" class="chat-space-sheet__close" @click="closeSpaceSheet()" aria-label="Fermer">×</button>
+      <h2 id="chat-space-sheet-title" class="chat-space-sheet__title">Vers un espace</h2>
+      <p class="chat-space-sheet__file" x-text="spaceAtt ? spaceAtt.name : ''"></p>
+      <div class="chat-space-sheet__rooms" role="radiogroup" aria-label="Salon thématique">
+        <template x-for="room in thematicSpaces" :key="room.id">
+          <label class="chat-space-sheet__room">
+            <input type="radio" name="space-room" :value="room.id" x-model.number="spaceRoomId">
+            <span x-text="room.title"></span>
+          </label>
+        </template>
+      </div>
+      <label class="chat-space-sheet__tags">
+        <span>Étiquettes</span>
+        <input type="text" x-model="spaceTags" maxlength="200"
+               placeholder="répétition setlist"
+               autocomplete="off"
+               enterkeyhint="done">
+      </label>
+      <button type="button" class="chat-space-sheet__submit"
+              @click="submitSpaceSheet()"
+              :disabled="spaceBusy || !spaceRoomId">
+        <span x-text="spaceBusy ? 'Envoi…' : 'Déposer'"></span>
+      </button>
+      <p class="chat-space-sheet__ok" x-show="spaceOk" x-cloak>
+        <span x-text="spaceOk"></span>
+        <a x-show="spaceUrl" :href="spaceUrl">Ouvrir l’espace</a>
+      </p>
+      <p class="chat-space-sheet__err" x-show="spaceError" x-text="spaceError" x-cloak></p>
     </div>
   </div>
 </template>

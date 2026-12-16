@@ -1,0 +1,71 @@
+<article class="chat-space__card">
+  {% if card.is_image %}
+  <a class="chat-space__preview" href="{{ card.url }}">
+    <img src="{{ card.url }}" alt="{{ card.name }}" loading="lazy">
+  </a>
+  {% endif %}
+  <h3 class="chat-space__name">
+    <a href="{{ card.url }}">{{ card.name }}</a>
+  </h3>
+  <p class="chat-space__meta">
+    {{ card.author_name }} · {{ card.created_label }}
+    {% if card.size_label %} · {{ card.size_label }}{% endif %}
+  </p>
+  {% if show_room and card.room_title %}
+  <p class="chat-space__meta">
+    <a href="{{ card.space_url }}">{{ card.room_title }}</a>
+  </p>
+  {% endif %}
+  {% if card.source_label %}
+  <p class="chat-space__meta">
+    {% if card.source_url %}
+    <a href="{{ card.source_url }}">{{ card.source_label }}</a>
+    {% else %}
+    {{ card.source_label }}
+    {% endif %}
+  </p>
+  {% endif %}
+  <p class="chat-space__avg">
+    {% if card.avg_label %}
+    Moyenne {{ card.avg_label }}
+    · {{ card.rating_count }} note{{ card.rating_count|pluralize }}
+    {% else %}
+    Pas encore de note
+    {% endif %}
+  </p>
+  <form method="post" action="{% url 'chat:thematic_document_rate' card.id %}" class="chat-space__rate">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <div class="chat-space__stars" role="group" aria-label="Votre note pour {{ card.name }}">
+      {% for n in star_scale %}
+      <button type="submit" name="stars" value="{{ n }}"
+              class="chat-space__star{% if card.my_stars >= n %} is-on{% endif %}"
+              aria-label="{{ n }} sur 5"{% if card.my_stars == n %} aria-pressed="true"{% endif %}>★</button>
+      {% endfor %}
+    </div>
+  </form>
+  {% if card.tags %}
+  <ul class="chat-space__tags">
+    {% for tag in card.tags %}
+    <li><a href="{% url 'chat:tag' tag.slug %}">#{{ tag.label }}</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <form method="post" action="{% url 'chat:thematic_document_tags' card.id %}" class="chat-space__tagform">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <label>
+      <span class="visually-hidden">Étiquettes de {{ card.name }}</span>
+      <input type="text" name="tags" value="{{ card.tags_text }}" maxlength="200"
+             placeholder="Étiquettes, séparées par des espaces" autocomplete="off">
+    </label>
+    <button type="submit">Étiquettes</button>
+  </form>
+  {% if card.can_delete %}
+  <form method="post" action="{% url 'chat:thematic_document_delete' card.id %}"
+        onsubmit="return confirm('Retirer ce fichier de l’espace ?');">
+    {% csrf_token %}
+    <button type="submit" class="chat-space__delete">Retirer</button>
+  </form>
+  {% endif %}
+</article>

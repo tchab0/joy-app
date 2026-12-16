@@ -17,6 +17,14 @@ function chatRoom(cfg) {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
   }
+  // Aligné sur django.utils.text.slugify : NFKD, ASCII, minuscules.
+  function tagSlug(raw) {
+    let value = String(raw || '').normalize('NFKD').replace(/\p{M}/gu, '');
+    value = value.replace(/[^\x00-\x7F]/g, '');
+    value = value.toLowerCase().replace(/[^\w\s-]/g, '');
+    value = value.replace(/[-\s]+/g, '-').replace(/^[-_]+|[-_]+$/g, '');
+    return value.slice(0, 80);
+  }
   return {
     messages: loadJson(cfg.messagesScriptId, cfg.messages || []).map(function (m) {
       return Object.assign({
@@ -55,6 +63,16 @@ function chatRoom(cfg) {
     initialLastReadAt: cfg.initialLastReadAt || null,
     composerPlaceholder: cfg.composerPlaceholder || 'Message… — @ pour mentionner',
     attachmentMaxBytes: Number(cfg.attachmentMaxBytes) || (20 * 1024 * 1024),
+    thematicSpaces: loadJson(cfg.thematicSpacesScriptId, []),
+    spaceDepositUrl: cfg.spaceDepositUrl || '',
+    spaceOpen: false,
+    spaceAtt: null,
+    spaceRoomId: null,
+    spaceTags: '',
+    spaceBusy: false,
+    spaceError: '',
+    spaceOk: '',
+    spaceUrl: '',
     isRehearsalRoom: !!cfg.isRehearsalRoom,
     threadsMode: !!cfg.threadsMode,
     activeThreadEventId: cfg.activeThreadEventId != null ? cfg.activeThreadEventId : null,
@@ -353,8 +371,12 @@ function chatRoom(cfg) {
 
       // Liens markdown [libellé](https://…)
       s = s.replace(
-        /\[([^\]]{1,200})\]\((https?:\/\/[^)\s<>]{1,2000})\)/gi,
+        /\[([^\]]{1,200})\]\((https?:\/\/[^)\s<>]{1,2000}|\/chat\/[^)\s<>]{1,300})\)/gi,
         function (m, label, url) {
+          if (url.charAt(0) === '/') {
+            if (!/^\/chat\/[A-Za-z0-9_./%-]+$/.test(url)) return m;
+            return '<a class="chat-msg__link" href="' + escapeHtml(url) + '">' + label + '</a>';
+          }
           const href = safeHref(url);
           if (!href) return m;
           return linkHtml(href, label);
@@ -444,7 +466,66 @@ function chatRoom(cfg) {
         return out;
       });
 
+      // #mot → page de l’étiquette (même règle que HASHTAG_RE côté serveur)
+      s = mapPlain(s, function (text) {
+        return text.replace(/(^|[^\w#/])#([^\W\d_][\w-]{0,40})/gu, function (_m, pre, word) {
+          const slug = tagSlug(word);
+          if (!slug) return pre + '#' + word;
+          const href = '/chat/etiquette/' + encodeURIComponent(slug) + '/';
+          return pre + '<a class="chat-msg__link chat-hashtag" href="' + href + '">#'
+            + word + '</a>';
+        });
+      });
+
       return s;
+    },
+    openSpaceSheet(att) {
+      if (!att || !this.thematicSpaces.length) return;
+      this.spaceAtt = att;
+      this.spaceOpen = true;
+      this.spaceError = '';
+      this.spaceOk = '';
+      this.spaceUrl = '';
+      this.spaceTags = '';
+      const known = this.thematicSpaces.some((room) => String(room.id) === String(this.spaceRoomId));
+      if (!known) this.spaceRoomId = this.thematicSpaces[0].id;
+    },
+    closeSpaceSheet() {
+      this.spaceOpen = false;
+      this.spaceAtt = null;
+      this.spaceError = '';
+    },
+    async submitSpaceSheet() {
+      if (!this.spaceAtt || this.spaceBusy || !this.spaceRoomId) return;
+      this.spaceBusy = true;
+      this.spaceError = '';
+      this.spaceOk = '';
+      this.spaceUrl = '';
+      try {
+        const fd = new FormData();
+        fd.append('target_room_id', String(this.spaceRoomId));
+        fd.append('tags', this.spaceTags || '');
+        const url = String(this.spaceDepositUrl || '').replace(
+          '/pj/0/',
+          '/pj/' + this.spaceAtt.id + '/'
+        );
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'X-CSRFToken': this.csrfToken },
+          body: fd,
+        });
+        const data = await res.json().catch(function () { return {}; });
+        if (!res.ok || !data.ok) {
+          this.spaceError = (data && data.error) || 'Envoi impossible.';
+          return;
+        }
+        this.spaceOk = data.message || (data.already ? 'Déjà dans cet espace.' : 'Déposé dans l’espace.');
+        this.spaceUrl = data.space_url || '';
+      } catch (e) {
+        this.spaceError = 'Envoi impossible.';
+      } finally {
+        this.spaceBusy = false;
+      }
     },
     applyHeadingBlocks(escaped) {
       const lines = String(escaped || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');

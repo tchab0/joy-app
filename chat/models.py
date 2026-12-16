@@ -365,3 +365,220 @@ class ChatMessageReaction(models.Model):
 
     def __str__(self) -> str:
         return f"{self.user_id} {self.value} on #{self.message_id}"
+
+
+def thematic_document_upload_to(instance: "ThematicDocument", filename: str) -> str:
+    ext = Path(filename or "").suffix.lower()[:16]
+    if ext not in {
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".gif",
+        ".webp",
+        ".pdf",
+        ".mp3",
+        ".wav",
+        ".ogg",
+        ".m4a",
+        ".mp4",
+        ".webm",
+        ".txt",
+        ".doc",
+        ".docx",
+        ".xls",
+        ".xlsx",
+        ".ppt",
+        ".pptx",
+        ".odt",
+        ".ods",
+        ".zip",
+    }:
+        ext = ""
+    return f"chat/espaces/{timezone.now():%Y/%m}/{uuid.uuid4().hex}{ext}"
+
+
+class ThematicTag(models.Model):
+    """Étiquette partagée (fichiers d’espace et #mots des messages)."""
+
+    slug = models.SlugField("Identifiant", max_length=80, unique=True)
+    label = models.CharField("Libellé", max_length=80)
+    created_at = models.DateTimeField("Créée le", auto_now_add=True)
+
+    class Meta:
+        ordering = ["label", "slug"]
+        verbose_name = "étiquette"
+        verbose_name_plural = "étiquettes"
+
+    def __str__(self) -> str:
+        return self.label or self.slug
+
+
+class ThematicDocument(models.Model):
+    """Fichier déposé dans l’espace d’un salon thématique."""
+
+    room = models.ForeignKey(
+        ChatRoom,
+        on_delete=models.CASCADE,
+        related_name="thematic_documents",
+        verbose_name="Salon",
+    )
+    file = models.FileField("Fichier", upload_to=thematic_document_upload_to)
+    original_name = models.CharField("Nom original", max_length=255)
+    content_type = models.CharField("Type MIME", max_length=120, blank=True)
+    size = models.PositiveBigIntegerField("Taille (octets)", default=0)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="thematic_documents",
+        verbose_name="Déposé par",
+    )
+    source_message = models.ForeignKey(
+        ChatMessage,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="space_documents",
+        verbose_name="Message d’origine",
+    )
+    source_attachment = models.ForeignKey(
+        ChatAttachment,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="space_copies",
+        verbose_name="Pièce jointe d’origine",
+    )
+    created_at = models.DateTimeField("Déposé le", auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "fichier d’espace"
+        verbose_name_plural = "fichiers d’espace"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["room", "source_attachment"],
+                condition=models.Q(source_attachment__isnull=False),
+                name="uniq_thematic_doc_source_att",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["room", "created_at"],
+                name="chat_space_room_created_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.original_name
+
+    @property
+    def is_image(self) -> bool:
+        ct = (self.content_type or "").lower()
+        if not ct.startswith("image/"):
+            return False
+        return ct != "image/svg+xml"
+
+    @property
+    def is_pdf(self) -> bool:
+        ct = (self.content_type or "").lower()
+        if ct == "application/pdf":
+            return True
+        name = (self.original_name or "").lower()
+        return name.endswith(".pdf")
+
+
+class ThematicDocumentTag(models.Model):
+    document = models.ForeignKey(
+        ThematicDocument,
+        on_delete=models.CASCADE,
+        related_name="doc_tags",
+        verbose_name="Fichier",
+    )
+    tag = models.ForeignKey(
+        ThematicTag,
+        on_delete=models.CASCADE,
+        related_name="document_links",
+        verbose_name="Étiquette",
+    )
+
+    class Meta:
+        verbose_name = "étiquette de fichier"
+        verbose_name_plural = "étiquettes de fichier"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["document", "tag"],
+                name="uniq_thematic_doc_tag",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.tag} @ {self.document_id}"
+
+
+class ThematicDocumentRating(models.Model):
+    document = models.ForeignKey(
+        ThematicDocument,
+        on_delete=models.CASCADE,
+        related_name="ratings",
+        verbose_name="Fichier",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="thematic_document_ratings",
+        verbose_name="Musicien",
+    )
+    stars = models.PositiveSmallIntegerField("Étoiles")
+    updated_at = models.DateTimeField("Modifiée le", auto_now=True)
+
+    class Meta:
+        verbose_name = "note de fichier"
+        verbose_name_plural = "notes de fichier"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["document", "user"],
+                name="uniq_thematic_doc_rating",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(stars__gte=1, stars__lte=5),
+                name="thematic_rating_stars_1_5",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.user_id} {self.stars}★ #{self.document_id}"
+
+
+class ChatMessageTag(models.Model):
+    """#mot repéré dans un message, pour la page étiquette."""
+
+    message = models.ForeignKey(
+        ChatMessage,
+        on_delete=models.CASCADE,
+        related_name="hashtags",
+        verbose_name="Message",
+    )
+    tag = models.ForeignKey(
+        ThematicTag,
+        on_delete=models.CASCADE,
+        related_name="message_links",
+        verbose_name="Étiquette",
+    )
+
+    class Meta:
+        verbose_name = "étiquette de message"
+        verbose_name_plural = "étiquettes de message"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["message", "tag"],
+                name="uniq_chat_message_tag",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["tag", "message"], name="chat_msg_tag_idx"),
+        ]
+
+    def __str__(self) -> str:
+        return f"#{self.tag_id} msg {self.message_id}"

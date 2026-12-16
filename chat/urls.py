@@ -11,6 +11,33 @@ urlpatterns = [
     path("prive/nouveau/", views.private_create, name="private_create"),
     path("preferences/", views.account_prefs, name="prefs"),
     path("pj/<int:pk>/", views.attachment_download, name="attachment"),
+    path(
+        "pj/<int:pk>/vers-espace/",
+        views.attachment_to_space,
+        name="attachment_to_space",
+    ),
+    path("etiquette/<slug:slug>/", views.tag_detail, name="tag"),
+    path(
+        "espace/doc/<int:pk>/fichier/",
+        views.thematic_document_file,
+        name="thematic_document_file",
+    ),
+    path(
+        "espace/doc/<int:pk>/note/",
+        views.thematic_document_rate,
+        name="thematic_document_rate",
+    ),
+    path(
+        "espace/doc/<int:pk>/etiquettes/",
+        views.thematic_document_tags,
+        name="thematic_document_tags",
+    ),
+    path(
+        "espace/doc/<int:pk>/supprimer/",
+        views.thematic_document_delete,
+        name="thematic_document_delete",
+    ),
+    path("<int:room_id>/espace/", views.thematic_space, name="thematic_space"),
     path("<int:room_id>/", views.room_detail, name="room"),
     path("<int:room_id>/embed/", views.room_embed_fragment, name="room_embed"),
     path("<int:room_id>/rejoindre/", views.room_rejoin, name="rejoin"),

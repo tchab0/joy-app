@@ -7,6 +7,7 @@ embedded (True), show_chat_chrome (False on poll), compact (False), show_staff_p
 {{ messages_data|json_script:messages_script_id }}
 {{ mention_members|json_script:mention_members_script_id }}
 {{ read_cursors|json_script:read_cursors_script_id }}
+{{ thematic_spaces|json_script:thematic_spaces_script_id }}
 <div class="chat-room{% if embedded %} chat-room--embedded{% endif %}{% if compact %} chat-room--compact{% endif %}"
      :class="{ 'is-empty': !messages.length }"
      x-data="chatRoom({
@@ -42,7 +43,9 @@ embedded (True), show_chat_chrome (False on poll), compact (False), show_staff_p
        threadsMode: {{ threads_mode|default:False|yesno:'true,false' }},
        activeThreadEventId: {% if active_thread_event_id %}{{ active_thread_event_id }}{% else %}null{% endif %},
        composerPlaceholder: '{{ composer_placeholder|default:"Message… — @ pour mentionner"|escapejs }}',
-       attachmentMaxBytes: {{ attachment_max_bytes|default:20971520 }}
+       attachmentMaxBytes: {{ attachment_max_bytes|default:20971520 }},
+       thematicSpacesScriptId: '{{ thematic_spaces_script_id|default:""|escapejs }}',
+       spaceDepositUrl: '{% url "chat:attachment_to_space" pk=0 %}'
      })"
      x-init="init()"
      @click="if (!$event.target.closest('.chat-menu')) menuOpen = false">

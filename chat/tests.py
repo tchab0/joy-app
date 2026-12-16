@@ -2678,3 +2678,300 @@ class RoomPollSummaryTests(TestCase):
         )
         self.assertEqual([m for m in markers if m.proposal_id == date_chat_poll.pk], [])
 
+
+
+@override_settings(
+    CHANNEL_LAYERS={"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}},
+    SMS_BACKEND="console",
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+)
+class ThematicSpaceTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.alice = User.objects.create_user(
+            username="space_alice",
+            password="pass",
+            email="space_alice@example.com",
+            is_musician=True,
+            first_name="Alice",
+            last_name="Martin",
+        )
+        cls.bob = User.objects.create_user(
+            username="space_bob",
+            password="pass",
+            email="space_bob@example.com",
+            is_musician=True,
+            first_name="Bob",
+            last_name="Dupont",
+        )
+        cls.outsider = User.objects.create_user(
+            username="space_claire",
+            password="pass",
+            email="space_claire@example.com",
+            is_musician=True,
+            first_name="Claire",
+            last_name="Petit",
+        )
+        cls.staff = User.objects.create_user(
+            username="space_staff",
+            password="pass",
+            email="space_staff@example.com",
+            is_musician=True,
+            is_staff=True,
+            first_name="Sam",
+            last_name="Staff",
+        )
+
+    def setUp(self):
+        import tempfile
+
+        super().setUp()
+        self._media = tempfile.TemporaryDirectory()
+        self._media_settings = override_settings(MEDIA_ROOT=self._media.name)
+        self._media_settings.enable()
+
+    def tearDown(self):
+        self._media_settings.disable()
+        self._media.cleanup()
+        super().tearDown()
+
+    def _room(self):
+        return create_thematic_room(
+            "Préparation concert",
+            musician_users=[self.alice, self.bob],
+            created_by=self.staff,
+        )
+
+    def _pdf(self, name="notes.pdf", body=b"%PDF-1.4 notes"):
+        return SimpleUploadedFile(name, body, content_type="application/pdf")
+
+    def test_tag_slug_folds_accents(self):
+        from chat.thematic_space import tag_slug
+
+        self.assertEqual(tag_slug("Répétition"), "repetition")
+        self.assertEqual(tag_slug("repetition"), "repetition")
+        self.assertEqual(tag_slug("#Setlist"), "setlist")
+
+    def test_direct_deposit_tags_notice_and_filters(self):
+        from chat.models import ThematicDocument
+        from chat.thematic_space import set_document_rating
+
+        room = self._room()
+        client = Client()
+        client.login(username="space_alice", password="pass")
+        denied = Client()
+        denied.login(username="space_claire", password="pass")
+        self.assertEqual(
+            denied.get(reverse("chat:thematic_space", args=[room.pk])).status_code,
+            403,
+        )
+        bad = client.post(
+            reverse("chat:thematic_space", args=[room.pk]),
+            {"file": SimpleUploadedFile("x.exe", b"MZ", content_type="application/octet-stream")},
+        )
+        self.assertEqual(bad.status_code, 302)
+        self.assertFalse(ThematicDocument.objects.filter(room=room).exists())
+
+        uploaded = client.post(
+            reverse("chat:thematic_space", args=[room.pk]),
+            {"file": self._pdf(), "tags": "Répétition setlist"},
+            follow=True,
+        )
+        self.assertEqual(uploaded.status_code, 200)
+        self.assertContains(uploaded, "notes.pdf")
+        self.assertContains(uploaded, "#Répétition")
+        doc = ThematicDocument.objects.get(room=room, original_name="notes.pdf")
+        self.assertEqual(
+            set(doc.doc_tags.values_list("tag__slug", flat=True)),
+            {"repetition", "setlist"},
+        )
+        notice = ChatMessage.objects.get(
+            room=room,
+            kind=ChatMessage.Kind.SYSTEM,
+            body__contains="a déposé",
+        )
+        self.assertIn(reverse("chat:thematic_document_file", args=[doc.pk]), notice.body)
+        self.assertIn("[notes.pdf]", notice.body)
+
+        other = client.post(
+            reverse("chat:thematic_space", args=[room.pk]),
+            {
+                "file": SimpleUploadedFile(
+                    "brouillon.txt", b"hello", content_type="text/plain"
+                ),
+                "tags": "répétition",
+            },
+        )
+        self.assertEqual(other.status_code, 302)
+        other_doc = ThematicDocument.objects.get(original_name="brouillon.txt")
+        set_document_rating(doc, self.alice, 5)
+        set_document_rating(other_doc, self.alice, 1)
+
+        filtered = client.get(
+            reverse("chat:thematic_space", args=[room.pk]),
+            {"tag": ["repetition", "setlist"], "stars": "4", "type": "pdf", "q": "notes"},
+        )
+        self.assertContains(filtered, "notes.pdf")
+        self.assertNotContains(filtered, "brouillon.txt")
+        by_author = client.get(
+            reverse("chat:thematic_space", args=[room.pk]),
+            {"author": self.alice.pk, "q": "brouillon"},
+        )
+        self.assertContains(by_author, "brouillon.txt")
+
+        rate = client.post(
+            reverse("chat:thematic_document_rate", args=[doc.pk]),
+            {"stars": "4", "next": reverse("chat:thematic_space", args=[room.pk])},
+        )
+        self.assertEqual(rate.status_code, 302)
+        doc.ratings.get(user=self.alice, stars=4)
+
+        client.login(username="space_bob", password="pass")
+        forbidden = client.post(
+            reverse("chat:thematic_document_delete", args=[doc.pk])
+        )
+        self.assertEqual(forbidden.status_code, 302)
+        self.assertTrue(ThematicDocument.objects.filter(pk=doc.pk).exists())
+        client.login(username="space_alice", password="pass")
+        removed = client.post(
+            reverse("chat:thematic_document_delete", args=[other_doc.pk]),
+            follow=True,
+        )
+        self.assertEqual(removed.status_code, 200)
+        self.assertFalse(ThematicDocument.objects.filter(pk=other_doc.pk).exists())
+
+    def test_send_attachment_from_any_room_is_idempotent(self):
+        from chat.services import add_member, ensure_orchestra_room
+
+        room = self._room()
+        orchestra = ensure_orchestra_room()
+        add_member(orchestra, self.bob)
+        msg = post_message(
+            room=orchestra,
+            author=self.bob,
+            body="voici la partition",
+            files=[self._pdf("partition.pdf", b"%PDF-1.4 part")],
+        )
+        att = msg.attachments.get()
+        client = Client()
+        client.login(username="space_bob", password="pass")
+        first = client.post(
+            reverse("chat:attachment_to_space", args=[att.pk]),
+            {"target_room_id": room.pk, "tags": "partition"},
+        )
+        self.assertEqual(first.status_code, 200, first.content)
+        self.assertTrue(first.json()["created"])
+        second = client.post(
+            reverse("chat:attachment_to_space", args=[att.pk]),
+            {"target_room_id": room.pk, "tags": "autre"},
+        )
+        self.assertTrue(second.json()["already"])
+        self.assertEqual(second.json()["message"], "Déjà dans cet espace.")
+        from chat.models import ThematicDocument
+
+        docs = ThematicDocument.objects.filter(source_attachment=att)
+        self.assertEqual(docs.count(), 1)
+        self.assertEqual(msg.attachments.count(), 1)
+        self.assertEqual(
+            ChatMessage.objects.filter(room=room, body__contains="a déposé").count(),
+            1,
+        )
+        self.assertEqual(
+            list(docs.get().doc_tags.values_list("tag__slug", flat=True)),
+            ["partition"],
+        )
+        outsider = Client()
+        outsider.login(username="space_claire", password="pass")
+        blocked = outsider.post(
+            reverse("chat:attachment_to_space", args=[att.pk]),
+            {"target_room_id": room.pk},
+        )
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn("accès", blocked.json()["error"])
+        delete_message(message=msg, actor=self.bob)
+        self.assertTrue(ThematicDocument.objects.filter(pk=docs.get().pk).exists())
+
+    def test_hashtags_index_and_tag_page_hides_other_rooms(self):
+        from chat.models import ThematicDocument
+        from chat.thematic_space import deposit_thematic_document
+
+        room = self._room()
+        msg = post_message(
+            room=room,
+            author=self.alice,
+            body="## Titre\nvoir #Répétition et #autre mais pas #1",
+        )
+        self.assertEqual(
+            set(msg.hashtags.values_list("tag__slug", flat=True)),
+            {"repetition", "autre"},
+        )
+        edited = edit_message(
+            message=msg,
+            editor=self.alice,
+            body="reste #repetition",
+        )
+        self.assertEqual(
+            list(edited.hashtags.values_list("tag__slug", flat=True)),
+            ["repetition"],
+        )
+        deposit_thematic_document(
+            room=room,
+            user=self.alice,
+            uploaded_file=self._pdf(),
+            tags_raw="répétition",
+        )
+        client = Client()
+        client.login(username="space_alice", password="pass")
+        page = client.get(reverse("chat:tag", args=["repetition"]))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "notes.pdf")
+        self.assertContains(page, "reste #repetition")
+        self.assertContains(page, room.title)
+        download = ThematicDocument.objects.get(original_name="notes.pdf")
+        got = client.get(reverse("chat:thematic_document_file", args=[download.pk]))
+        self.assertEqual(got.status_code, 200)
+
+        outsider = Client()
+        outsider.login(username="space_claire", password="pass")
+        hidden = outsider.get(reverse("chat:tag", args=["repetition"]))
+        self.assertEqual(hidden.status_code, 200)
+        self.assertNotContains(hidden, "notes.pdf")
+        self.assertNotContains(hidden, "reste #repetition")
+        self.assertNotContains(hidden, room.title)
+        self.assertEqual(
+            outsider.get(reverse("chat:thematic_document_file", args=[download.pk])).status_code,
+            403,
+        )
+        delete_message(message=edited, actor=self.alice)
+        self.assertFalse(edited.hashtags.exists())
+
+    def test_staff_can_open_space_without_prior_membership(self):
+        room = self._room()
+        late = User.objects.create_user(
+            username="space_late_staff",
+            password="pass",
+            email="space_late@example.com",
+            is_musician=True,
+            is_staff=True,
+            first_name="Late",
+            last_name="Staff",
+        )
+        self.assertFalse(
+            ChatMembership.objects.filter(room=room, user=late, left_at__isnull=True).exists()
+        )
+        client = Client()
+        client.login(username="space_late_staff", password="pass")
+        page = client.get(reverse("chat:thematic_space", args=[room.pk]))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Déposer un fichier")
+
+    def test_room_page_offers_space_and_send_action(self):
+        room = self._room()
+        client = Client()
+        client.login(username="space_alice", password="pass")
+        page = client.get(reverse("chat:room", args=[room.pk]))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, reverse("chat:thematic_space", args=[room.pk]))
+        self.assertContains(page, "Vers un espace")
+        self.assertContains(page, "Préparation concert")
+

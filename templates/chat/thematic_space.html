@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Espace — {{ room.title }} — Chat JOY{% endblock %}
+{% block extra_css %}
+{% include "chat/_room_styles.html" %}
+{% endblock %}
+{% block content %}
+<div class="chat-space">
+  <header class="chat-space__bar">
+    <a class="chat-space__navlink" href="{% url 'planning:dashboard' %}">Planning</a>
+    <a class="chat-space__navlink" href="{% url 'chat:list' %}">Salons</a>
+    <h1>{{ room.title }}</h1>
+  </header>
+  <nav class="chat-space-switch" aria-label="Sections du salon">
+    <a href="{% url 'chat:room' room.pk %}" class="chat-space-switch__link">Discussion</a>
+    <a href="{% url 'chat:thematic_space' room.pk %}" class="chat-space-switch__link is-current" aria-current="page">Espace</a>
+  </nav>
+  <p class="chat-space__lead">Fichiers, notes et étiquettes de ce salon.</p>
+
+  <form method="post" enctype="multipart/form-data" class="chat-space__upload">
+    {% csrf_token %}
+    <label class="chat-space__file">
+      <span>Déposer un fichier</span>
+      <input type="file" name="file" required accept="{{ accept_ext }}">
+    </label>
+    <label class="chat-space__file">
+      <span>Étiquettes</span>
+      <input type="text" name="tags" maxlength="200" placeholder="répétition setlist" autocomplete="off">
+    </label>
+    <button type="submit">Déposer</button>
+    <p class="chat-space__hint">{{ attachment_max_mo }} Mo maximum. PDF, images, audio, documents.</p>
+  </form>
+
+  <form method="get" class="chat-space__filters">
+    <h2>Filtrer</h2>
+    <label>
+      <span>Nom</span>
+      <input type="search" name="q" value="{{ q }}" maxlength="80" placeholder="Nom du fichier">
+    </label>
+    <label>
+      <span>Étoiles minimales</span>
+      <select name="stars">
+        <option value="" {% if not min_stars %}selected{% endif %}>Toutes</option>
+        {% for n in star_scale %}
+        <option value="{{ n }}" {% if min_stars == n %}selected{% endif %}>{{ n }} et plus</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      <span>Type</span>
+      <select name="type">
+        <option value="" {% if not file_type %}selected{% endif %}>Tous</option>
+        <option value="image" {% if file_type == "image" %}selected{% endif %}>Images</option>
+        <option value="pdf" {% if file_type == "pdf" %}selected{% endif %}>PDF</option>
+        <option value="audio" {% if file_type == "audio" %}selected{% endif %}>Audio</option>
+        <option value="other" {% if file_type == "other" %}selected{% endif %}>Autres</option>
+      </select>
+    </label>
+    <label>
+      <span>Auteur</span>
+      <select name="author">
+        <option value="" {% if not author_id %}selected{% endif %}>Tous</option>
+        {% for author in authors %}
+        <option value="{{ author.id }}" {% if author_id == author.id %}selected{% endif %}>{{ author.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% if tag_choices %}
+    <fieldset>
+      <legend>Étiquettes</legend>
+      <div class="chat-space__checks">
+        {% for tag in tag_choices %}
+        <label>
+          <input type="checkbox" name="tag" value="{{ tag.slug }}" {% if tag.slug in tag_slugs %}checked{% endif %}>
+          <span>#{{ tag.label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% endif %}
+    <div class="chat-space__filter-actions">
+      <button type="submit">Filtrer</button>
+      <a href="{% url 'chat:thematic_space' room.pk %}">Réinitialiser</a>
+    </div>
+  </form>
+
+  {% if documents %}
+  <div class="chat-space__list">
+    {% for card in documents %}
+    {% include "chat/_space_card.html" %}
+    {% endfor %}
+  </div>
+  {% elif has_any %}
+  <p class="chat-space__empty">Aucun fichier pour ces filtres.</p>
+  {% else %}
+  <p class="chat-space__empty">Aucun fichier dans cet espace.</p>
+  {% endif %}
+</div>
+{% endblock %}

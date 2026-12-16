@@ -109,3 +109,9 @@
     </div>
   </div>
 </div>
+{% if room.kind == 'thematic' %}
+<nav class="chat-space-switch" aria-label="Sections du salon">
+  <a href="{% url 'chat:room' room.pk %}" class="chat-space-switch__link is-current" aria-current="page">Discussion</a>
+  <a href="{% url 'chat:thematic_space' room.pk %}" class="chat-space-switch__link">Espace</a>
+</nav>
+{% endif %}

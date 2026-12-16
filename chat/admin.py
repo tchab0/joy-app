@@ -5,7 +5,12 @@ from chat.models import (
     ChatMembership,
     ChatMessage,
     ChatMessageReaction,
+    ChatMessageTag,
     ChatRoom,
+    ThematicDocument,
+    ThematicDocumentRating,
+    ThematicDocumentTag,
+    ThematicTag,
 )
 
 
@@ -74,3 +79,36 @@ class ChatMessageReactionAdmin(admin.ModelAdmin):
         "message__body",
     )
     autocomplete_fields = ("user", "message")
+
+
+@admin.register(ThematicTag)
+class ThematicTagAdmin(admin.ModelAdmin):
+    list_display = ("label", "slug", "created_at")
+    search_fields = ("label", "slug")
+
+
+@admin.register(ThematicDocument)
+class ThematicDocumentAdmin(admin.ModelAdmin):
+    list_display = ("original_name", "room", "uploaded_by", "created_at")
+    list_filter = ("room",)
+    search_fields = ("original_name",)
+    autocomplete_fields = ("room", "uploaded_by", "source_message", "source_attachment")
+    readonly_fields = ("created_at",)
+
+
+@admin.register(ThematicDocumentTag)
+class ThematicDocumentTagAdmin(admin.ModelAdmin):
+    list_display = ("document", "tag")
+    autocomplete_fields = ("document", "tag")
+
+
+@admin.register(ThematicDocumentRating)
+class ThematicDocumentRatingAdmin(admin.ModelAdmin):
+    list_display = ("document", "user", "stars", "updated_at")
+    autocomplete_fields = ("document", "user")
+
+
+@admin.register(ChatMessageTag)
+class ChatMessageTagAdmin(admin.ModelAdmin):
+    list_display = ("message", "tag")
+    autocomplete_fields = ("message", "tag")

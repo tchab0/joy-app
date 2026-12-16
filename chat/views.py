@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
@@ -16,8 +17,16 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from chat.models import ChatAttachment, ChatMembership, ChatMessage, ChatRoom
+from chat.models import (
+    ChatAttachment,
+    ChatMembership,
+    ChatMessage,
+    ChatRoom,
+    ThematicDocument,
+    ThematicTag,
+)
 from chat.services import (
+    CHAT_ALLOWED_EXTENSIONS,
     active_membership,
     add_member,
     build_room_embed_context,
@@ -46,6 +55,15 @@ from chat.services import (
     unread_messages_filter,
     user_can_access_room,
     user_can_rename_room,
+)
+from chat.thematic_space import (
+    delete_thematic_document,
+    deposit_thematic_document,
+    filter_space_documents,
+    send_attachment_to_space,
+    set_document_rating,
+    set_document_tags,
+    tag_page_context,
 )
 from users.forms import NotificationPrefsForm
 from users.roles import user_can_access_planning
@@ -1304,3 +1322,222 @@ def attachment_download(request: HttpRequest, pk: int) -> HttpResponse:
     else:
         response["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return response
+
+
+def _safe_chat_next(request: HttpRequest, fallback: str) -> str:
+    nxt = (request.POST.get("next") or "").strip()
+    if not nxt.startswith("/chat/") or nxt.startswith("//") or "\\" in nxt:
+        return fallback
+    if "://" in nxt:
+        return fallback
+    return nxt
+
+
+def _space_filters(params) -> dict:
+    try:
+        min_stars = int(params.get("stars") or 0)
+    except (TypeError, ValueError):
+        min_stars = 0
+    try:
+        author_id = int(params.get("author") or 0)
+    except (TypeError, ValueError):
+        author_id = 0
+    return {
+        "q": (params.get("q") or "").strip()[:80],
+        "file_type": (params.get("type") or "").strip(),
+        "min_stars": min_stars,
+        "author_id": author_id,
+        "tag_slugs": [part.strip() for part in params.getlist("tag") if part.strip()],
+    }
+
+
+def _space_room(request: HttpRequest, room_id: int):
+    denied = _require_musician(request)
+    if denied:
+        return None, denied
+    room = get_object_or_404(ChatRoom, pk=room_id, is_active=True)
+    if not is_thematic_room(room) or not user_can_access_room(request.user, room):
+        return None, HttpResponseForbidden("Vous n’avez pas accès à cet espace.")
+    return room, None
+
+
+def _space_document(request: HttpRequest, pk: int):
+    denied = _require_musician(request)
+    if denied:
+        return None, denied
+    doc = get_object_or_404(
+        ThematicDocument.objects.select_related("room", "uploaded_by"),
+        pk=pk,
+    )
+    if not doc.room.is_active or not user_can_access_room(request.user, doc.room):
+        return None, HttpResponseForbidden("Vous n’avez pas accès à cet espace.")
+    return doc, None
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def thematic_space(request: HttpRequest, room_id: int) -> HttpResponse:
+    room, denied = _space_room(request, room_id)
+    if denied:
+        return denied
+    if request.method == "POST":
+        try:
+            deposit_thematic_document(
+                room=room,
+                user=request.user,
+                uploaded_file=request.FILES.get("file"),
+                tags_raw=request.POST.get("tags") or "",
+            )
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Fichier déposé dans l’espace.")
+        return redirect("chat:thematic_space", room_id=room.pk)
+
+    ctx = filter_space_documents(room, request.user, **_space_filters(request.GET))
+    ctx["room"] = room
+    ctx["accept_ext"] = ",".join(sorted(CHAT_ALLOWED_EXTENSIONS))
+    ctx["star_scale"] = [1, 2, 3, 4, 5]
+    ctx["attachment_max_mo"] = max(
+        1,
+        round(
+            int(getattr(settings, "CHAT_ATTACHMENT_MAX_BYTES", 20 * 1024 * 1024))
+            / (1024 * 1024)
+        ),
+    )
+    return render(request, "chat/thematic_space.html", ctx)
+
+
+@login_required
+@require_POST
+def thematic_document_rate(request: HttpRequest, pk: int) -> HttpResponse:
+    doc, denied = _space_document(request, pk)
+    if denied:
+        return denied
+    fallback = reverse("chat:thematic_space", kwargs={"room_id": doc.room_id})
+    try:
+        set_document_rating(doc, request.user, request.POST.get("stars"))
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    return redirect(_safe_chat_next(request, fallback))
+
+
+@login_required
+@require_POST
+def thematic_document_tags(request: HttpRequest, pk: int) -> HttpResponse:
+    doc, denied = _space_document(request, pk)
+    if denied:
+        return denied
+    fallback = reverse("chat:thematic_space", kwargs={"room_id": doc.room_id})
+    set_document_tags(doc, request.POST.get("tags") or "")
+    messages.success(request, "Étiquettes enregistrées.")
+    return redirect(_safe_chat_next(request, fallback))
+
+
+@login_required
+@require_POST
+def thematic_document_delete(request: HttpRequest, pk: int) -> HttpResponse:
+    doc, denied = _space_document(request, pk)
+    if denied:
+        return denied
+    room_id = doc.room_id
+    try:
+        delete_thematic_document(doc, request.user)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return redirect("chat:thematic_space", room_id=room_id)
+    messages.success(request, "Fichier retiré de l’espace.")
+    return redirect("chat:thematic_space", room_id=room_id)
+
+
+@login_required
+@require_GET
+def thematic_document_file(request: HttpRequest, pk: int) -> HttpResponse:
+    doc, denied = _space_document(request, pk)
+    if denied:
+        return denied
+    if not doc.file:
+        return HttpResponseForbidden("Fichier introuvable.")
+
+    filename = doc.original_name or "fichier"
+    inline = doc.is_pdf and request.GET.get("inline") in ("1", "true", "yes")
+    if doc.is_image:
+        as_attachment = False
+        content_type = doc.content_type or "application/octet-stream"
+    elif inline:
+        as_attachment = False
+        content_type = "application/pdf"
+    elif doc.is_pdf:
+        as_attachment = True
+        content_type = "application/octet-stream"
+    else:
+        as_attachment = True
+        content_type = doc.content_type or "application/octet-stream"
+
+    response = FileResponse(
+        doc.file.open("rb"),
+        as_attachment=as_attachment,
+        filename=filename,
+        content_type=content_type,
+    )
+    response["X-Content-Type-Options"] = "nosniff"
+    if inline:
+        response["X-Frame-Options"] = "SAMEORIGIN"
+    else:
+        response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    return response
+
+
+@login_required
+@require_POST
+def attachment_to_space(request: HttpRequest, pk: int) -> JsonResponse:
+    denied = _require_musician(request)
+    if denied:
+        return JsonResponse({"ok": False, "error": "Accès refusé."}, status=403)
+
+    att = get_object_or_404(
+        ChatAttachment.objects.select_related("message__room"),
+        pk=pk,
+    )
+    try:
+        target_id = int(request.POST.get("target_room_id") or 0)
+    except (TypeError, ValueError):
+        target_id = 0
+    target = ChatRoom.objects.filter(pk=target_id, is_active=True).first()
+    if target is None:
+        return JsonResponse(
+            {"ok": False, "error": "Choisissez un salon thématique."},
+            status=400,
+        )
+    try:
+        doc, created = send_attachment_to_space(
+            attachment=att,
+            target_room=target,
+            user=request.user,
+            tags_raw=request.POST.get("tags") or "",
+        )
+    except ValueError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse(
+        {
+            "ok": True,
+            "created": created,
+            "already": not created,
+            "message": (
+                "Déposé dans l’espace." if created else "Déjà dans cet espace."
+            ),
+            "space_url": reverse("chat:thematic_space", kwargs={"room_id": doc.room_id}),
+        }
+    )
+
+
+@login_required
+@require_GET
+def tag_detail(request: HttpRequest, slug: str) -> HttpResponse:
+    denied = _require_musician(request)
+    if denied:
+        return denied
+    tag = get_object_or_404(ThematicTag, slug=slug)
+    ctx = tag_page_context(tag, request.user)
+    ctx["star_scale"] = [1, 2, 3, 4, 5]
+    return render(request, "chat/tag_detail.html", ctx)

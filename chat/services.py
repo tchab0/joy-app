@@ -2112,6 +2112,20 @@ def _validate_chat_file(f) -> tuple[str, str]:
     return ext, content_type
 
 
+def _index_message_tags(message: ChatMessage) -> None:
+    """Indexe les #mots. Tolère l’absence de schéma le temps d’une migration."""
+    from django.db import OperationalError, ProgrammingError
+
+    try:
+        from chat.thematic_space import sync_message_tags
+
+        sync_message_tags(message)
+    except (ProgrammingError, OperationalError):
+        logger.warning(
+            "Index étiquettes indisponible (migration ?) message_id=%s",
+            getattr(message, "pk", None),
+        )
+
 def resolve_reply_to(room: ChatRoom, reply_to_id) -> ChatMessage | None:
     """Valide un message parent dans le même salon (ignore si invalide / manquant)."""
     if not reply_to_id:
@@ -2221,6 +2235,7 @@ def post_message(
     )
     # broadcast=False depuis le consumer ASGI : group_send doit être await
     # dans la boucle async (async_to_sync dans database_sync_to_async casse l’écho).
+    _index_message_tags(message)
     if broadcast:
         broadcast_message(message)
     if kind == ChatMessage.Kind.NORMAL:
@@ -2302,6 +2317,7 @@ def edit_message(
         .prefetch_related("attachments", "reactions", "reply_to__attachments")
         .get(pk=message.pk)
     )
+    _index_message_tags(message)
     broadcast_message_edit(message)
     # Nouveaux @ seulement ; pas de 2ᵉ notif « réponse » à chaque édition.
     notify_chat_message_targets(
@@ -2327,6 +2343,7 @@ def delete_message(*, message: ChatMessage, actor) -> ChatMessage:
 
     message.deleted_at = timezone.now()
     message.save(update_fields=["deleted_at"])
+    _index_message_tags(message)
 
     message = (
         ChatMessage.objects.select_related(
@@ -2702,6 +2719,7 @@ def build_room_embed_context(
     from planning.services.polls import room_open_poll_summaries
 
     room_polls = room_open_poll_summaries(room, user)
+    from chat.thematic_space import list_accessible_thematic_rooms
 
     return {
         "room": room,
@@ -2772,6 +2790,8 @@ def build_room_embed_context(
                 / (1024 * 1024)
             ),
         ),
+        "thematic_spaces": list_accessible_thematic_rooms(user),
+        "thematic_spaces_script_id": f"chat-spaces-{room.pk}",
         "embedded": True,
         "compact": bool(compact),
         "show_chat_chrome": False,

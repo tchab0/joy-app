@@ -2,7 +2,7 @@
 {% load static %}
 {% block title %}{{ room.title }} — Chat JOY{% endblock %}
 {% block extra_head %}
-<script defer src="{% static 'chat/room.js' %}?v=51"></script>
+<script defer src="{% static 'chat/room.js' %}?v=53"></script>
 {% endblock %}
 {% block extra_css %}
 {% include "planning/_styles.html" %}
@@ -17,6 +17,7 @@
 {{ messages_data|json_script:messages_script_id }}
 {{ mention_members|json_script:mention_members_script_id }}
 {{ read_cursors|json_script:read_cursors_script_id }}
+{{ thematic_spaces|json_script:thematic_spaces_script_id }}
 {# cache-bust mentions v2 — liste orchestre entière #}
 <div class="chat-room{% if room.kind == 'staff' %} chat-room--staff{% endif %}{% if threads_mode %} chat-room--threads{% endif %}"
      x-data="chatRoom({
@@ -52,7 +53,9 @@
        threadsMode: {{ threads_mode|default:False|yesno:'true,false' }},
        activeThreadEventId: {% if active_thread_event_id %}{{ active_thread_event_id }}{% else %}null{% endif %},
        composerPlaceholder: '{{ composer_placeholder|escapejs }}',
-       attachmentMaxBytes: {{ attachment_max_bytes|default:20971520 }}
+       attachmentMaxBytes: {{ attachment_max_bytes|default:20971520 }},
+       thematicSpacesScriptId: '{{ thematic_spaces_script_id|escapejs }}',
+       spaceDepositUrl: '{% url "chat:attachment_to_space" pk=0 %}'
      })"
      x-init="init()"
      @click="if (!$event.target.closest('.chat-menu') && !$event.target.closest('.chat-invite')) menuOpen = false">
