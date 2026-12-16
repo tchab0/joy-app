@@ -1109,6 +1109,236 @@ function chatRoom(cfg) {
       this._readObservedEls = new WeakSet();
       this.observeThreadMessages();
     },
+    bindReplySwipe() {
+      const thread = this.$refs.thread;
+      if (!thread || thread.dataset.replySwipe === '1') return;
+      thread.dataset.replySwipe = '1';
+      const room = this;
+      const THRESHOLD = 64;
+      const state = {
+        tracking: false,
+        locked: null,
+        startX: 0,
+        startY: 0,
+        dx: 0,
+        wrap: null,
+        msgEl: null,
+        hint: null,
+        msgId: null,
+        armed: false,
+        moved: false,
+      };
+      let suppressClick = false;
+      let snapSeq = 0;
+
+      function resist(x) {
+        if (x <= 0) return 0;
+        if (x <= THRESHOLD) return x;
+        const extra = 24 * (1 - Math.exp(-(x - THRESHOLD) / 48));
+        return THRESHOLD + extra;
+      }
+
+      function releaseVisual(wrap, msgEl, hint) {
+        if (!msgEl) return;
+        const token = String(++snapSeq);
+        msgEl.dataset.replySnap = token;
+        if (wrap) wrap.classList.remove('is-reply-dragging');
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            if (msgEl.dataset.replySnap !== token) return;
+            msgEl.style.transform = '';
+            delete msgEl.dataset.replySnap;
+            if (hint) {
+              hint.style.opacity = '';
+              hint.style.transform = '';
+            }
+            if (wrap) wrap.classList.remove('is-armed');
+          });
+        });
+      }
+
+      function reset() {
+        const wrap = state.wrap;
+        const msgEl = state.msgEl;
+        const hint = state.hint;
+        state.tracking = false;
+        state.locked = null;
+        state.dx = 0;
+        state.wrap = null;
+        state.msgEl = null;
+        state.hint = null;
+        state.msgId = null;
+        state.armed = false;
+        releaseVisual(wrap, msgEl, hint);
+      }
+
+      function setOffset(raw) {
+        const dx = resist(raw);
+        state.dx = dx;
+        state.msgEl.style.transform = 'translate3d(' + dx.toFixed(1) + 'px,0,0)';
+        const p = Math.min(1, dx / THRESHOLD);
+        if (state.hint) {
+          state.hint.style.opacity = String(p);
+          state.hint.style.transform = 'scale(' + (0.72 + 0.28 * p).toFixed(3) + ')';
+        }
+        const armed = dx >= THRESHOLD;
+        if (armed !== state.armed) {
+          state.armed = armed;
+          state.wrap.classList.toggle('is-armed', armed);
+          if (armed && typeof navigator !== 'undefined' && navigator.vibrate) {
+            try { navigator.vibrate(10); } catch (_) { /* ignore */ }
+          }
+        }
+      }
+
+      function begin(node, x, y) {
+        if (!node || !node.closest) return false;
+        if (node.closest('button, input, textarea, select, label')) return false;
+        const msgEl = node.closest('.chat-msg');
+        if (!msgEl || !thread.contains(msgEl)) return false;
+        const wrap = msgEl.closest('.chat-msg-swipe');
+        if (!wrap) return false;
+        const rawId = msgEl.id && msgEl.id.indexOf('chat-msg-') === 0
+          ? msgEl.id.slice('chat-msg-'.length)
+          : '';
+        const msgId = Number(rawId);
+        if (!msgId) return false;
+        if (state.tracking) reset();
+        msgEl.dataset.replySnap = 'live';
+        msgEl.style.transform = '';
+        wrap.classList.remove('is-armed', 'is-reply-dragging');
+        const hintEl = wrap.querySelector('.chat-msg-swipe__hint');
+        if (hintEl) {
+          hintEl.style.opacity = '';
+          hintEl.style.transform = '';
+        }
+        state.tracking = true;
+        state.locked = null;
+        state.startX = x;
+        state.startY = y;
+        state.dx = 0;
+        state.wrap = wrap;
+        state.msgEl = msgEl;
+        state.hint = wrap.querySelector('.chat-msg-swipe__hint');
+        state.msgId = msgId;
+        state.armed = false;
+        state.moved = false;
+        return true;
+      }
+
+      function move(x, y, evt) {
+        if (!state.tracking) return;
+        const mx = x - state.startX;
+        const my = y - state.startY;
+        if (state.locked === null) {
+          if (Math.abs(mx) < 10 && Math.abs(my) < 10) return;
+          if (mx <= 0 || Math.abs(mx) < Math.abs(my) * 1.15) {
+            state.tracking = false;
+            state.locked = null;
+            state.wrap = null;
+            state.msgEl = null;
+            state.hint = null;
+            state.msgId = null;
+            return;
+          }
+          state.locked = 'h';
+          state.wrap.classList.add('is-reply-dragging');
+        }
+        if (evt && evt.cancelable === false) {
+          reset();
+          return;
+        }
+        if (evt && evt.cancelable) evt.preventDefault();
+        state.moved = true;
+        setOffset(mx);
+      }
+
+      function end() {
+        if (!state.tracking || state.locked !== 'h') {
+          state.tracking = false;
+          state.locked = null;
+          state.wrap = null;
+          state.msgEl = null;
+          state.hint = null;
+          state.msgId = null;
+          return;
+        }
+        const hit = state.dx >= THRESHOLD;
+        const id = state.msgId;
+        const moved = state.moved;
+        reset();
+        if (moved) {
+          suppressClick = true;
+          setTimeout(() => { suppressClick = false; }, 450);
+        }
+        if (!hit || !id) return;
+        const msg = room.findMessageById(id);
+        if (msg && !msg.deleted) room.startReply(msg);
+      }
+
+      function onTouchStart(e) {
+        if (e.touches.length !== 1) return;
+        begin(e.target, e.touches[0].clientX, e.touches[0].clientY);
+      }
+      function onTouchMove(e) {
+        if (!state.tracking || e.touches.length !== 1) return;
+        move(e.touches[0].clientX, e.touches[0].clientY, e);
+      }
+      function onTouchEnd() { end(); }
+      function onTouchCancel() { reset(); }
+
+      function onPointerDown(e) {
+        if (e.pointerType !== 'pen') return;
+        if (!begin(e.target, e.clientX, e.clientY)) return;
+        try { thread.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      }
+      function onPointerMove(e) {
+        if (e.pointerType !== 'pen' || !state.tracking) return;
+        move(e.clientX, e.clientY, e);
+      }
+      function onPointerUp(e) {
+        if (e.pointerType !== 'pen') return;
+        end();
+      }
+      function onPointerCancel(e) {
+        if (e.pointerType !== 'pen') return;
+        reset();
+      }
+      function onClickCapture(e) {
+        if (!suppressClick) return;
+        suppressClick = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+
+      thread.addEventListener('touchstart', onTouchStart, { passive: true });
+      thread.addEventListener('touchmove', onTouchMove, { passive: false });
+      thread.addEventListener('touchend', onTouchEnd);
+      thread.addEventListener('touchcancel', onTouchCancel);
+      thread.addEventListener('pointerdown', onPointerDown);
+      thread.addEventListener('pointermove', onPointerMove);
+      thread.addEventListener('pointerup', onPointerUp);
+      thread.addEventListener('pointercancel', onPointerCancel);
+      thread.addEventListener('click', onClickCapture, true);
+      this._replySwipeTeardown = function () {
+        thread.removeEventListener('touchstart', onTouchStart);
+        thread.removeEventListener('touchmove', onTouchMove);
+        thread.removeEventListener('touchend', onTouchEnd);
+        thread.removeEventListener('touchcancel', onTouchCancel);
+        thread.removeEventListener('pointerdown', onPointerDown);
+        thread.removeEventListener('pointermove', onPointerMove);
+        thread.removeEventListener('pointerup', onPointerUp);
+        thread.removeEventListener('pointercancel', onPointerCancel);
+        thread.removeEventListener('click', onClickCapture, true);
+        delete thread.dataset.replySwipe;
+      };
+    },
+    unbindReplySwipe() {
+      if (this._replySwipeTeardown) {
+        this._replySwipeTeardown();
+        this._replySwipeTeardown = null;
+      }
+    },
     startReply(msg) {
       if (!msg || msg.deleted) return;
       this.cancelEdit();
@@ -2856,6 +3086,7 @@ function chatRoom(cfg) {
         this.scrollToInitialPosition();
         this.updateJumpBottom();
         this.bindReadObserver();
+        this.bindReplySwipe();
         // Images / intro morceau / padding composer : repasser après paint
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -2892,6 +3123,7 @@ function chatRoom(cfg) {
       this._dead = true;
       this.stopPollSummaryRefresh();
       this.unbindReadObserver();
+      this.unbindReplySwipe();
       if (this._openScrollTimer) {
         clearTimeout(this._openScrollTimer);
         this._openScrollTimer = null;

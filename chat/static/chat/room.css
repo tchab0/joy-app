@@ -803,17 +803,60 @@
     width: 100%;
     margin-top: auto;
   }
-  .chat-msg {
+  .chat-msg-swipe {
+    position: relative;
     max-width: min(34rem, 94%);
+    align-self: stretch;
+  }
+  .chat-msg-swipe--mine {
+    align-self: flex-end;
+    width: fit-content;
+    max-width: min(34rem, 94%);
+  }
+  .chat-msg-swipe__hint {
+    position: absolute;
+    left: .35rem;
+    top: 50%;
+    z-index: 0;
+    width: 32px;
+    height: 32px;
+    margin-top: -16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+    color: var(--accent);
+    opacity: 0;
+    transform: scale(.72);
+    pointer-events: none;
+    transition: opacity .18s ease, transform .18s ease, background .18s ease, color .18s ease;
+  }
+  .chat-msg-swipe.is-armed .chat-msg-swipe__hint {
+    background: var(--accent);
+    color: #fff;
+  }
+  .chat-msg-swipe.is-reply-dragging .chat-msg,
+  .chat-msg-swipe.is-reply-dragging .chat-msg-swipe__hint {
+    transition: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .chat-msg {
+    max-width: 100%;
     padding: .28rem .55rem .24rem;
     border-radius: calc(var(--r) + 2px);
     background: var(--msg-tint, var(--surface));
     border: 1px solid color-mix(in srgb, var(--msg-tint, var(--surface)) 58%, #b7a898);
     color: var(--text);
     position: relative;
+    z-index: 1;
+    touch-action: pan-y;
+    transition: transform .2s ease;
   }
   .chat-msg--mine {
-    align-self: flex-end;
+    width: fit-content;
+    max-width: 100%;
     background: var(--msg-tint, rgba(var(--accent-rgb), .07));
   }
   .chat-msg--unread:not(.chat-msg--mine):not(.chat-msg--highlight) {
@@ -2102,6 +2145,11 @@
   }
   .chat-react__unhide:disabled { opacity: .3; }
 
+  @media (prefers-reduced-motion: reduce) {
+    .chat-msg,
+    .chat-msg-swipe__hint { transition: none; }
+  }
+
   @media (min-width: 768px) {
     .chat-room__titles h1,
     .chat-room__title { font-size: 1.05rem; }
@@ -2113,7 +2161,8 @@
       margin: -.4rem -.7rem .15rem -1.65rem;
       padding: .55rem .7rem;
     }
-    .chat-msg { max-width: min(34rem, 78%); }
+    .chat-msg-swipe,
+    .chat-msg-swipe--mine { max-width: min(34rem, 78%); }
     .chat-composer__row {
       gap: .45rem;
     }

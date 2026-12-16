@@ -594,6 +594,28 @@ class ChatCoreTests(TestCase):
         self.assertIn("onComposerSubmit", js)
         self.assertIn("ctrlKey || ev.metaKey", js)
 
+    def test_swipe_right_replies_to_message(self):
+        """Glisser un message vers la droite prépare la réponse ; le bouton reste."""
+        from pathlib import Path
+
+        room = ensure_orchestra_room()
+        sync_musician_to_orchestra(self.musician)
+        client = Client()
+        client.login(username="chat_musi", password="pass")
+        r = client.get(reverse("chat:room", args=[room.pk]))
+        self.assertEqual(r.status_code, 200)
+        html = r.content.decode()
+        self.assertIn('class="chat-msg-swipe"', html)
+        self.assertIn('class="chat-msg-swipe__hint"', html)
+        self.assertIn('aria-label="Répondre"', html)
+        root = Path(__file__).resolve().parent
+        js = (root / "static" / "chat" / "room.js").read_text()
+        css = (root / "static" / "chat" / "room.css").read_text()
+        self.assertIn("bindReplySwipe", js)
+        self.assertIn("room.startReply(msg)", js)
+        self.assertIn(".chat-msg-swipe__hint", css)
+        self.assertIn(".chat-msg-swipe.is-armed", css)
+
     def test_room_detail_does_not_leak_history_as_flash(self):
         """Collision django.contrib.messages : l’historique ne doit pas s’afficher en haut."""
         from django.contrib.messages.storage.fallback import FallbackStorage
