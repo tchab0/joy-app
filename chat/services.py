@@ -2177,10 +2177,11 @@ def toggle_pin(*, message: ChatMessage, user) -> dict:
     """Épingle ou retire l’épingle. Visible par tout le salon."""
     if message.is_deleted:
         raise ValueError("Message supprimé.")
+    # Pas de select_related("pinned_by") ici : la FK est nullable, et
+    # PostgreSQL refuse FOR UPDATE sur le côté nullable d’un LEFT JOIN.
     existing = (
         ChatMessagePin.objects.select_for_update()
         .filter(message=message)
-        .select_related("pinned_by")
         .first()
     )
     if existing:
