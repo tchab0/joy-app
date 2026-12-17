@@ -42,6 +42,7 @@ from chat.services import (
     join_thematic_room,
     list_discoverable_thematic_rooms,
     list_orchestra_archive,
+    list_room_pins,
     mark_room_read,
     post_message,
     remove_private_member,
@@ -51,6 +52,7 @@ from chat.services import (
     serialize_mention_members,
     serialize_message,
     sync_user_to_staff_room,
+    toggle_pin,
     toggle_reaction,
     unread_messages_filter,
     user_can_access_room,
@@ -1176,6 +1178,59 @@ def api_react(request: HttpRequest, room_id: int) -> JsonResponse:
             "hidden": payload["hidden"],
         }
     )
+
+
+@login_required
+@require_POST
+def api_pin(request: HttpRequest, room_id: int) -> JsonResponse:
+    """Épingle ou retire l’épingle d’un message (visible par tout le salon)."""
+    denied = _require_musician(request)
+    if denied:
+        return JsonResponse({"ok": False, "error": "Accès refusé"}, status=403)
+
+    room = get_object_or_404(ChatRoom, pk=room_id, is_active=True)
+    if not user_can_access_room(request.user, room):
+        return JsonResponse({"ok": False, "error": "Accès refusé"}, status=403)
+
+    try:
+        message_id = int(request.POST.get("message_id") or 0)
+    except (TypeError, ValueError):
+        return JsonResponse({"ok": False, "error": "Message invalide."}, status=400)
+
+    message = get_object_or_404(
+        ChatMessage, pk=message_id, room=room, deleted_at__isnull=True
+    )
+    try:
+        card = toggle_pin(message=message, user=request.user)
+    except ValueError as exc:
+        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+    return JsonResponse({"ok": True, "pin": card})
+
+
+@login_required
+@require_GET
+def api_pins(request: HttpRequest, room_id: int) -> JsonResponse:
+    """Liste des messages épinglés du salon (ou du fil de répétition ouvert)."""
+    denied = _require_musician(request)
+    if denied:
+        return JsonResponse({"ok": False, "error": "Accès refusé"}, status=403)
+
+    room = get_object_or_404(ChatRoom, pk=room_id, is_active=True)
+    if not user_can_access_room(request.user, room):
+        return JsonResponse({"ok": False, "error": "Accès refusé"}, status=403)
+
+    thread_raw = (request.GET.get("thread") or "").strip()
+    thread_id = None
+    if thread_raw:
+        try:
+            thread_id = int(thread_raw)
+        except (TypeError, ValueError):
+            return JsonResponse({"ok": False, "error": "Fil invalide."}, status=400)
+    if room.kind == ChatRoom.Kind.REHEARSALS and not thread_id:
+        pins: list[dict] = []
+    else:
+        pins = list_room_pins(room, thread_event_id=thread_id)
+    return JsonResponse({"ok": True, "pins": pins})
 
 
 @login_required

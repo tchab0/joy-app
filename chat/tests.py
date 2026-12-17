@@ -12,7 +12,13 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from chat.models import ChatMembership, ChatMessage, ChatMessageReaction, ChatRoom
+from chat.models import (
+    ChatMembership,
+    ChatMessage,
+    ChatMessagePin,
+    ChatMessageReaction,
+    ChatRoom,
+)
 from chat.services import (
     assign_mention_handles,
     chat_room_url,
@@ -33,6 +39,7 @@ from chat.services import (
     list_discoverable_thematic_rooms,
     join_thematic_room,
     list_orchestra_archive,
+    list_room_pins,
     list_rehearsal_threads,
     musician_section_keys,
     orchestra_archived_q,
@@ -49,6 +56,7 @@ from chat.services import (
     sync_musician_to_orchestra,
     sync_musician_to_section_rooms,
     sync_user_to_staff_room,
+    toggle_pin,
     toggle_reaction,
     unread_count,
     user_can_access_room,
@@ -1049,6 +1057,104 @@ class ChatCoreTests(TestCase):
         payload_other = serialize_message(msg, viewer=self.other)
         self.assertFalse(payload_other["hidden"])
         self.assertEqual(payload_other["author_tint"], "#f6e7db")
+
+    def test_pin_message_is_shared_in_the_room(self):
+        room = ensure_orchestra_room()
+        sync_musician_to_orchestra(self.musician)
+        sync_musician_to_orchestra(self.other)
+        msg = post_message(
+            room=room, author=self.other, body="Apporter les pupitres samedi"
+        )
+        card = toggle_pin(message=msg, user=self.musician)
+        self.assertTrue(card["pinned"])
+        self.assertEqual(card["body_preview"], "Apporter les pupitres samedi")
+        self.assertEqual(card["pinned_by_name"], self.musician.username)
+        self.assertTrue(ChatMessagePin.objects.filter(message=msg, room=room).exists())
+
+        payload = serialize_message(
+            ChatMessage.objects.get(pk=msg.pk), viewer=self.other
+        )
+        self.assertTrue(payload["pinned"])
+        self.assertEqual(payload["pinned_by_name"], self.musician.username)
+        listed = list_room_pins(room)
+        self.assertEqual([p["id"] for p in listed], [msg.pk])
+
+        client = Client()
+        client.login(username="chat_other", password="pass")
+        listing = client.get(reverse("chat:api_pins", args=[room.pk]))
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(listing.json()["pins"][0]["id"], msg.pk)
+
+        off = client.post(
+            reverse("chat:api_pin", args=[room.pk]),
+            {"message_id": msg.pk},
+        )
+        self.assertEqual(off.status_code, 200)
+        self.assertFalse(off.json()["pin"]["pinned"])
+        self.assertEqual(list_room_pins(room), [])
+
+        again = toggle_pin(message=msg, user=self.musician)
+        self.assertTrue(again["pinned"])
+        delete_message(message=msg, actor=self.other)
+        self.assertFalse(ChatMessagePin.objects.filter(message=msg).exists())
+        self.assertEqual(list_room_pins(room), [])
+
+        secret = create_private_room("Secret", created_by=self.musician)
+        hidden = post_message(room=secret, author=self.musician, body="Confidentiel")
+        denied = client.post(
+            reverse("chat:api_pin", args=[secret.pk]),
+            {"message_id": hidden.pk},
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        with patch("chat.services.CHAT_PIN_LIMIT", 1):
+            other_msg = post_message(room=room, author=self.other, body="Deuxième rappel")
+            kept = toggle_pin(message=other_msg, user=self.musician)
+            self.assertTrue(kept["pinned"])
+            extra = post_message(room=room, author=self.other, body="Trop")
+            with self.assertRaises(ValueError):
+                toggle_pin(message=extra, user=self.musician)
+            blocked = client.post(
+                reverse("chat:api_pin", args=[room.pk]),
+                {"message_id": extra.pk},
+            )
+            self.assertEqual(blocked.status_code, 400)
+            self.assertIn("Limite", blocked.json()["error"])
+
+    def test_pin_controls_swipe_and_composer(self):
+        """Épingle dans les actions, glissement vers la gauche, accès à côté d’Envoyer."""
+        from pathlib import Path
+
+        repo = Path(__file__).resolve().parents[1]
+        html = (repo / "templates/chat/_room_thread_composer.html").read_text()
+        detail = (repo / "templates/chat/room_detail.html").read_text()
+        embed = (repo / "templates/chat/_room_embed.html").read_text()
+        self.assertIn("apiPinUrl", detail)
+        self.assertIn("pins_data|json_script:pins_script_id", detail)
+        self.assertIn("apiPinUrl", embed)
+        self.assertIn("chat-msg-swipe__hint--pin", html)
+        self.assertIn("Épingler", html)
+        self.assertIn('class="chat-pins-btn"', html)
+        self.assertIn("Messages épinglés", html)
+        self.assertIn("Visibles par tout le salon", html)
+        tools_at = html.find("chat-composer__tools")
+        pins_at = html.find('class="chat-pins-btn"')
+        send_at = html.find('class="chat-send"')
+        self.assertGreater(pins_at, tools_at)
+        self.assertGreater(send_at, pins_at)
+        root = Path(__file__).resolve().parent
+        js = (root / "static" / "chat" / "room.js").read_text()
+        css = (root / "static" / "chat" / "room.css").read_text()
+        self.assertIn("mx < 0 ? 'pin' : 'reply'", js)
+        self.assertIn("room.togglePinById(id)", js)
+        self.assertIn("room.startReply(msg)", js)
+        self.assertIn("togglePinsSheet", js)
+        self.assertIn(".chat-msg-swipe__hint--pin", css)
+        self.assertIn(".chat-msg-swipe.is-armed", css)
+        pins_rule = css.split(".chat-pins-btn {", 1)[1].split("}", 1)[0]
+        self.assertIn("margin-left: auto", pins_rule)
+        send_rule = css.split(".chat-send {", 1)[1].split("}", 1)[0]
+        self.assertNotIn("margin-left", send_rule)
 
     def test_reply_to_message(self):
         room = ensure_orchestra_room()

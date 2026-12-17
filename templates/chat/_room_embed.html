@@ -7,6 +7,7 @@ embedded (True), show_chat_chrome (False on poll), compact (False), show_staff_p
 {{ messages_data|json_script:messages_script_id }}
 {{ mention_members|json_script:mention_members_script_id }}
 {{ read_cursors|json_script:read_cursors_script_id }}
+{{ pins_data|json_script:pins_script_id }}
 {{ thematic_spaces|json_script:thematic_spaces_script_id }}
 <div class="chat-room{% if embedded %} chat-room--embedded{% endif %}{% if compact %} chat-room--compact{% endif %}"
      :class="{ 'is-empty': !messages.length }"
@@ -24,6 +25,9 @@ embedded (True), show_chat_chrome (False on poll), compact (False), show_staff_p
        apiPollsUrl: '{{ api_polls_url|default:""|escapejs }}',
        roomPollsScriptId: '{{ room_polls_script_id|default:""|escapejs }}',
        apiReactUrl: '{{ api_react_url|escapejs }}',
+       apiPinUrl: '{{ api_pin_url|escapejs }}',
+       apiPinsUrl: '{{ api_pins_url|escapejs }}',
+       pinsScriptId: '{{ pins_script_id|escapejs }}',
        apiEditUrl: '{{ api_edit_url|escapejs }}',
        apiDeleteUrl: '{{ api_delete_url|escapejs }}',
        apiRenameUrl: '{{ api_rename_url|default:""|escapejs }}',

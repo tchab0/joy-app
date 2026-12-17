@@ -113,6 +113,11 @@ class ChatConsumer(AsyncWebsocketConsumer):
             )
         )
 
+    async def chat_pin(self, event):
+        await self.send(
+            text_data=json.dumps({"type": "chat.pin", "pin": event["pin"]})
+        )
+
     async def chat_read(self, event):
         await self.send(
             text_data=json.dumps(

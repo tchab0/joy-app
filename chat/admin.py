@@ -4,6 +4,7 @@ from chat.models import (
     ChatAttachment,
     ChatMembership,
     ChatMessage,
+    ChatMessagePin,
     ChatMessageReaction,
     ChatMessageTag,
     ChatRoom,
@@ -66,6 +67,14 @@ class ChatMessageAdmin(admin.ModelAdmin):
 class ChatAttachmentAdmin(admin.ModelAdmin):
     list_display = ("original_name", "message", "content_type", "size", "created_at")
     search_fields = ("original_name",)
+
+
+@admin.register(ChatMessagePin)
+class ChatMessagePinAdmin(admin.ModelAdmin):
+    list_display = ("id", "room", "message", "pinned_by", "created_at")
+    search_fields = ("message__body", "pinned_by__username", "room__title")
+    autocomplete_fields = ("message", "pinned_by", "room")
+    readonly_fields = ("created_at",)
 
 
 @admin.register(ChatMessageReaction)

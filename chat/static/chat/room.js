@@ -31,6 +31,7 @@ function chatRoom(cfg) {
         likes: 0, mine: null, hidden: false, reply_to: null,
         author_username: '', author_avatar_url: '', author_tint: '', edited_at: null,
         replies_count: 0, first_reply_id: null,
+        pinned: false, pinned_at: null, pinned_by_name: '',
       }, m);
     }),
     members: loadJson(cfg.membersScriptId, cfg.members || []),
@@ -47,6 +48,8 @@ function chatRoom(cfg) {
     apiPollUrl: cfg.apiPollUrl || '',
     apiPollsUrl: cfg.apiPollsUrl || '',
     apiReactUrl: cfg.apiReactUrl || '',
+    apiPinUrl: cfg.apiPinUrl || '',
+    apiPinsUrl: cfg.apiPinsUrl || '',
     apiEditUrl: cfg.apiEditUrl || '',
     apiDeleteUrl: cfg.apiDeleteUrl || '',
     apiRenameUrl: cfg.apiRenameUrl || '',
@@ -58,6 +61,15 @@ function chatRoom(cfg) {
     apiPersonalUrl: cfg.apiPersonalUrl || '',
     archiveEnabled: !!cfg.archiveEnabled,
     archiveFocusId: cfg.archiveFocusId != null ? cfg.archiveFocusId : null,
+    pins: loadJson(cfg.pinsScriptId, []).map(function (p) {
+      return Object.assign({
+        pinned: true, pinned_at: null, pinned_by_name: '',
+        author_name: '', body_preview: '', created_at: null, thread_event_id: null,
+      }, p);
+    }),
+    pinsOpen: false,
+    pinsBusy: false,
+    pinsMissId: null,
     csrfToken: cfg.csrfToken || '',
     embedded: !!cfg.embedded,
     initialLastReadAt: cfg.initialLastReadAt || null,
@@ -87,6 +99,7 @@ function chatRoom(cfg) {
     busyReact: null,
     busyDelete: null,
     busyPersonal: null,
+    busyPin: null,
     status: 'connecting',
     displayStatus: 'connecting',
     menuOpen: false,
@@ -1196,6 +1209,7 @@ function chatRoom(cfg) {
       thread.dataset.replySwipe = '1';
       const room = this;
       const THRESHOLD = 64;
+      // Droite = répondre, gauche = épingler.
       const state = {
         tracking: false,
         locked: null,
@@ -1205,6 +1219,7 @@ function chatRoom(cfg) {
         wrap: null,
         msgEl: null,
         hint: null,
+        hintPin: null,
         msgId: null,
         armed: false,
         moved: false,
@@ -1213,26 +1228,31 @@ function chatRoom(cfg) {
       let snapSeq = 0;
 
       function resist(x) {
-        if (x <= 0) return 0;
-        if (x <= THRESHOLD) return x;
-        const extra = 24 * (1 - Math.exp(-(x - THRESHOLD) / 48));
-        return THRESHOLD + extra;
+        const sign = x < 0 ? -1 : 1;
+        const ax = Math.abs(x);
+        if (ax <= THRESHOLD) return sign * ax;
+        const extra = 24 * (1 - Math.exp(-(ax - THRESHOLD) / 48));
+        return sign * (THRESHOLD + extra);
       }
 
-      function releaseVisual(wrap, msgEl, hint) {
+      function clearHint(el) {
+        if (!el) return;
+        el.style.opacity = '';
+        el.style.transform = '';
+      }
+
+      function releaseVisual(wrap, msgEl, hint, hintPin) {
         if (!msgEl) return;
         const token = String(++snapSeq);
         msgEl.dataset.replySnap = token;
-        if (wrap) wrap.classList.remove('is-reply-dragging');
+        if (wrap) wrap.classList.remove('is-reply-dragging', 'is-pin-swipe');
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             if (msgEl.dataset.replySnap !== token) return;
             msgEl.style.transform = '';
             delete msgEl.dataset.replySnap;
-            if (hint) {
-              hint.style.opacity = '';
-              hint.style.transform = '';
-            }
+            clearHint(hint);
+            clearHint(hintPin);
             if (wrap) wrap.classList.remove('is-armed');
           });
         });
@@ -1242,27 +1262,58 @@ function chatRoom(cfg) {
         const wrap = state.wrap;
         const msgEl = state.msgEl;
         const hint = state.hint;
+        const hintPin = state.hintPin;
         state.tracking = false;
         state.locked = null;
         state.dx = 0;
         state.wrap = null;
         state.msgEl = null;
         state.hint = null;
+        state.hintPin = null;
         state.msgId = null;
         state.armed = false;
-        releaseVisual(wrap, msgEl, hint);
+        releaseVisual(wrap, msgEl, hint, hintPin);
+      }
+
+      function dropTracking() {
+        const msgEl = state.msgEl;
+        const wrap = state.wrap;
+        const hint = state.hint;
+        const hintPin = state.hintPin;
+        state.tracking = false;
+        state.locked = null;
+        state.dx = 0;
+        state.wrap = null;
+        state.msgEl = null;
+        state.hint = null;
+        state.hintPin = null;
+        state.msgId = null;
+        state.armed = false;
+        if (msgEl) {
+          msgEl.style.transform = '';
+          delete msgEl.dataset.replySnap;
+        }
+        clearHint(hint);
+        clearHint(hintPin);
+        if (wrap) wrap.classList.remove('is-armed', 'is-reply-dragging', 'is-pin-swipe');
       }
 
       function setOffset(raw) {
         const dx = resist(raw);
         state.dx = dx;
         state.msgEl.style.transform = 'translate3d(' + dx.toFixed(1) + 'px,0,0)';
-        const p = Math.min(1, dx / THRESHOLD);
-        if (state.hint) {
-          state.hint.style.opacity = String(p);
-          state.hint.style.transform = 'scale(' + (0.72 + 0.28 * p).toFixed(3) + ')';
+        const p = Math.min(1, Math.abs(dx) / THRESHOLD);
+        const active = state.locked === 'pin' ? state.hintPin : state.hint;
+        const idle = state.locked === 'pin' ? state.hint : state.hintPin;
+        if (idle) {
+          idle.style.opacity = '0';
+          idle.style.transform = 'scale(.72)';
         }
-        const armed = dx >= THRESHOLD;
+        if (active) {
+          active.style.opacity = String(p);
+          active.style.transform = 'scale(' + (0.72 + 0.28 * p).toFixed(3) + ')';
+        }
+        const armed = Math.abs(dx) >= THRESHOLD;
         if (armed !== state.armed) {
           state.armed = armed;
           state.wrap.classList.toggle('is-armed', armed);
@@ -1287,12 +1338,11 @@ function chatRoom(cfg) {
         if (state.tracking) reset();
         msgEl.dataset.replySnap = 'live';
         msgEl.style.transform = '';
-        wrap.classList.remove('is-armed', 'is-reply-dragging');
-        const hintEl = wrap.querySelector('.chat-msg-swipe__hint');
-        if (hintEl) {
-          hintEl.style.opacity = '';
-          hintEl.style.transform = '';
-        }
+        wrap.classList.remove('is-armed', 'is-reply-dragging', 'is-pin-swipe');
+        const hintEl = wrap.querySelector('.chat-msg-swipe__hint:not(.chat-msg-swipe__hint--pin)');
+        const hintPinEl = wrap.querySelector('.chat-msg-swipe__hint--pin');
+        clearHint(hintEl);
+        clearHint(hintPinEl);
         state.tracking = true;
         state.locked = null;
         state.startX = x;
@@ -1300,7 +1350,8 @@ function chatRoom(cfg) {
         state.dx = 0;
         state.wrap = wrap;
         state.msgEl = msgEl;
-        state.hint = wrap.querySelector('.chat-msg-swipe__hint');
+        state.hint = hintEl;
+        state.hintPin = hintPinEl;
         state.msgId = msgId;
         state.armed = false;
         state.moved = false;
@@ -1313,17 +1364,13 @@ function chatRoom(cfg) {
         const my = y - state.startY;
         if (state.locked === null) {
           if (Math.abs(mx) < 10 && Math.abs(my) < 10) return;
-          if (mx <= 0 || Math.abs(mx) < Math.abs(my) * 1.15) {
-            state.tracking = false;
-            state.locked = null;
-            state.wrap = null;
-            state.msgEl = null;
-            state.hint = null;
-            state.msgId = null;
+          if (Math.abs(mx) < Math.abs(my) * 1.15) {
+            dropTracking();
             return;
           }
-          state.locked = 'h';
+          state.locked = mx < 0 ? 'pin' : 'reply';
           state.wrap.classList.add('is-reply-dragging');
+          if (state.locked === 'pin') state.wrap.classList.add('is-pin-swipe');
         }
         if (evt && evt.cancelable === false) {
           reset();
@@ -1331,21 +1378,18 @@ function chatRoom(cfg) {
         }
         if (evt && evt.cancelable) evt.preventDefault();
         state.moved = true;
-        setOffset(mx);
+        const raw = state.locked === 'pin' ? Math.min(0, mx) : Math.max(0, mx);
+        setOffset(raw);
       }
 
       function end() {
-        if (!state.tracking || state.locked !== 'h') {
-          state.tracking = false;
-          state.locked = null;
-          state.wrap = null;
-          state.msgEl = null;
-          state.hint = null;
-          state.msgId = null;
+        if (!state.tracking || (state.locked !== 'reply' && state.locked !== 'pin')) {
+          dropTracking();
           return;
         }
-        const hit = state.dx >= THRESHOLD;
+        const hit = Math.abs(state.dx) >= THRESHOLD;
         const id = state.msgId;
+        const mode = state.locked;
         const moved = state.moved;
         reset();
         if (moved) {
@@ -1353,6 +1397,10 @@ function chatRoom(cfg) {
           setTimeout(() => { suppressClick = false; }, 450);
         }
         if (!hit || !id) return;
+        if (mode === 'pin') {
+          if (room.apiPinUrl) room.togglePinById(id);
+          return;
+        }
         const msg = room.findMessageById(id);
         if (msg && !msg.deleted) room.startReply(msg);
       }
@@ -1366,7 +1414,10 @@ function chatRoom(cfg) {
         move(e.touches[0].clientX, e.touches[0].clientY, e);
       }
       function onTouchEnd() { end(); }
-      function onTouchCancel() { reset(); }
+      function onTouchCancel() {
+        if (state.locked === 'reply' || state.locked === 'pin') reset();
+        else dropTracking();
+      }
 
       function onPointerDown(e) {
         if (e.pointerType !== 'pen') return;
@@ -1663,6 +1714,7 @@ function chatRoom(cfg) {
       };
       strip(this.messages);
       strip(this.archiveMessages);
+      this._dropPin(id);
       if (this.editingId === id) this.cancelEdit();
       if (this.replyTo && this.replyTo.id === id) this.clearReply();
     },
@@ -2131,6 +2183,7 @@ function chatRoom(cfg) {
         likes: 0, mine: null, hidden: false, reply_to: null,
         author_username: '', author_avatar_url: '', author_tint: '', edited_at: null,
         replies_count: 0, first_reply_id: null,
+        pinned: false, pinned_at: null, pinned_by_name: '',
         thread_event_id: null,
       }, message);
     },
@@ -2167,6 +2220,7 @@ function chatRoom(cfg) {
       opts = opts || {};
       this.archiveOpen = true;
       this.menuOpen = false;
+      this.pinsOpen = false;
       this.showJumpBottom = false;
       await this.loadArchive({
         includeId: opts.includeId,
@@ -3765,6 +3819,9 @@ function chatRoom(cfg) {
                 likes: data.message.likes != null ? data.message.likes : prev.likes,
                 mine: data.message.mine != null ? data.message.mine : prev.mine,
                 hidden: data.message.hidden != null ? data.message.hidden : prev.hidden,
+                pinned: data.message.pinned != null ? data.message.pinned : prev.pinned,
+                pinned_at: data.message.pinned_at != null ? data.message.pinned_at : prev.pinned_at,
+                pinned_by_name: data.message.pinned_by_name != null ? data.message.pinned_by_name : prev.pinned_by_name,
               }));
               return true;
             };
@@ -3789,6 +3846,8 @@ function chatRoom(cfg) {
               });
             }
           }
+        } else if (data.type === 'chat.pin' && data.pin) {
+          this.applyPin(data.pin);
         } else if (data.type === 'chat.reaction' && data.message_id) {
           const msg = this.findMessageById(data.message_id);
           if (msg) msg.likes = data.likes || 0;
@@ -3821,6 +3880,132 @@ function chatRoom(cfg) {
         alert('Échec de la réaction');
       }
       this.busyReact = null;
+    },
+    applyPin(card) {
+      if (!card || card.id == null) return;
+      const id = Number(card.id);
+      const paint = (list) => {
+        const msg = (list || []).find((m) => Number(m.id) === id);
+        if (!msg) return;
+        msg.pinned = !!card.pinned;
+        msg.pinned_at = card.pinned_at || null;
+        msg.pinned_by_name = card.pinned_by_name || '';
+      };
+      paint(this.messages);
+      paint(this.archiveMessages);
+      const idx = (this.pins || []).findIndex((p) => Number(p.id) === id);
+      const inScope = this.activeThreadEventId == null
+        || Number(card.thread_event_id) === Number(this.activeThreadEventId);
+      if (card.pinned && inScope) {
+        const next = Object.assign({
+          pinned: true,
+          pinned_at: null,
+          pinned_by_name: '',
+          author_name: '',
+          body_preview: '',
+          created_at: null,
+          thread_event_id: null,
+        }, card);
+        if (idx >= 0) this.pins.splice(idx, 1, next);
+        else this.pins.unshift(next);
+      } else if (idx >= 0) {
+        this.pins.splice(idx, 1);
+      }
+    },
+    _dropPin(id) {
+      const nid = Number(id);
+      const idx = (this.pins || []).findIndex((p) => Number(p.id) === nid);
+      if (idx >= 0) this.pins.splice(idx, 1);
+    },
+    togglePinById(id) {
+      const msg = this.findMessageById(id);
+      if (msg && !msg.deleted) this.togglePin(msg);
+    },
+    async togglePin(msg) {
+      if (!msg || msg.deleted || !this.apiPinUrl || this.busyPin) return;
+      const id = msg.id;
+      this.busyPin = id;
+      const fd = new FormData();
+      fd.append('message_id', id);
+      try {
+        const r = await fetch(this.apiPinUrl, {
+          method: 'POST',
+          headers: {
+            'X-CSRFToken': this.csrfToken,
+            'Accept': 'application/json',
+          },
+          body: fd,
+          credentials: 'same-origin',
+        });
+        const data = await r.json();
+        if (!data.ok) {
+          alert(data.error || 'Impossible d’épingler ce message.');
+        } else if (data.pin) {
+          this.applyPin(data.pin);
+        }
+      } catch (e) {
+        alert('Impossible d’épingler ce message.');
+      }
+      if (this.busyPin === id) this.busyPin = null;
+    },
+    closePins() {
+      this.pinsOpen = false;
+      this.pinsMissId = null;
+    },
+    _pinsListUrl() {
+      const base = this.apiPinsUrl || '';
+      if (!base || this.activeThreadEventId == null) return base;
+      const join = base.indexOf('?') >= 0 ? '&' : '?';
+      return base + join + 'thread=' + encodeURIComponent(this.activeThreadEventId);
+    },
+    async refreshPins() {
+      const url = this._pinsListUrl();
+      if (!url) return;
+      this.pinsBusy = true;
+      try {
+        const r = await fetch(url, {
+          credentials: 'same-origin',
+          headers: { 'Accept': 'application/json' },
+        });
+        const data = await r.json();
+        if (data && data.ok && Array.isArray(data.pins)) this.pins = data.pins;
+      } catch (e) { /* garde la liste déjà connue */ }
+      this.pinsBusy = false;
+    },
+    async togglePinsSheet() {
+      if (this.pinsOpen) {
+        this.closePins();
+        return;
+      }
+      this.pinsMissId = null;
+      this.pinsOpen = true;
+      await this.refreshPins();
+    },
+    async openPinned(pin) {
+      if (!pin || !pin.id) return;
+      const id = pin.id;
+      this.pinsMissId = null;
+      const inLive = (this.messages || []).some((m) => Number(m.id) === Number(id));
+      const inArchive = this.archiveOpen
+        && (this.archiveMessages || []).some((m) => Number(m.id) === Number(id));
+      if (inLive || inArchive) {
+        if (inLive && this.archiveOpen) this.closeArchive();
+        this.closePins();
+        this.$nextTick(() => this.$nextTick(() => this.scrollToMessage(id)));
+        return;
+      }
+      if (this.archiveEnabled && !this.archiveOpen) {
+        this.closePins();
+        await this.scrollToMessage(id);
+        await new Promise((resolve) => this.$nextTick(resolve));
+        if (!document.getElementById('chat-msg-' + id)) {
+          this.pinsMissId = id;
+          this.pinsOpen = true;
+        }
+        return;
+      }
+      this.pinsMissId = id;
+      this.pinsOpen = true;
     },
     avatarInitials(name) {
       const parts = String(name || '').trim().split(/\s+/).filter(Boolean);

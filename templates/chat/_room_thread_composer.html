@@ -130,12 +130,19 @@
               <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5V20"/>
             </svg>
           </span>
+          <span class="chat-msg-swipe__hint chat-msg-swipe__hint--pin" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 4h8l-1 7 3 2v2H6v-2l3-2z"/>
+              <path d="M12 15v6"/>
+            </svg>
+          </span>
         <div class="chat-msg"
              :id="'chat-msg-' + msg.id"
              :style="msgTintStyle(msg)"
              :class="{
                'chat-msg--mine': msg.author_id === currentUserId && !msg.highlight,
                'chat-msg--highlight': msg.highlight,
+               'chat-msg--pinned': msg.pinned,
                'chat-msg--unread': isLiveUnread(msg),
                'chat-msg--with-unhide': followingHidden(index).length > 0
              }">
@@ -150,6 +157,15 @@
             <span class="chat-msg__meta-info">
               <span x-text="msg.highlight ? 'Sondage de disponibilité' : msg.author_name"></span>
               · <span x-text="formatTime(msg.created_at)"></span>
+              <template x-if="msg.pinned">
+                <span class="chat-msg__pin" title="Épinglé pour le salon">
+                  <svg class="chat-msg__pin-icon" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M8 4h8l-1 7 3 2v2H6v-2l3-2z"/>
+                    <path d="M12 15v6"/>
+                  </svg>
+                  <span class="visually-hidden">Épinglé</span>
+                </span>
+              </template>
               <template x-if="msg.edited_at">
                 <span class="chat-msg__edited"
                       :class="{ 'is-unread-edit': isEditedUnread(msg) }"> · message modifié</span>
@@ -212,6 +228,19 @@
                   <circle cx="12" cy="12" r="9"/>
                   <path d="m15 9-6 6"/>
                   <path d="m9 9 6 6"/>
+                </svg>
+              </button>
+              <button type="button"
+                      class="chat-react__btn"
+                      :class="{ 'is-active': msg.pinned }"
+                      @click="togglePin(msg)"
+                      :disabled="busyPin === msg.id"
+                      :aria-pressed="msg.pinned ? 'true' : 'false'"
+                      :aria-label="msg.pinned ? 'Désépingler' : 'Épingler'"
+                      :title="msg.pinned ? 'Désépingler' : 'Épingler'">
+                <svg class="chat-react__icon" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M8 4h8l-1 7 3 2v2H6v-2l3-2z"/>
+                  <path d="M12 15v6"/>
                 </svg>
               </button>
               <button type="button"
@@ -521,6 +550,21 @@
                  @change="onFiles()">
         </label>
       </div>
+      <button type="button"
+              class="chat-pins-btn"
+              :class="{ 'is-open': pinsOpen, 'has-pins': pins.length }"
+              @click="togglePinsSheet()"
+              :aria-expanded="pinsOpen ? 'true' : 'false'"
+              :aria-label="pins.length ? ('Messages épinglés, ' + pins.length) : 'Messages épinglés'"
+              title="Messages épinglés">
+        <svg class="chat-pins-btn__icon" width="20" height="20" viewBox="0 0 24 24"
+             aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 4h8l-1 7 3 2v2H6v-2l3-2z"/>
+          <path d="M12 15v6"/>
+        </svg>
+        <span class="chat-pins-btn__count" x-show="pins.length" x-cloak x-text="pins.length"></span>
+      </button>
       <button type="submit" class="chat-send" :disabled="busy"
               :aria-label="editingId ? 'Enregistrer' : 'Envoyer'"
               :title="editingId ? 'Enregistrer' : (_isDesktopKeyboard() ? 'Envoyer (Ctrl+Entrée)' : 'Envoyer')">
@@ -538,6 +582,58 @@
     </div>
   </div>
 </form>
+<template x-teleport="body">
+  <div class="chat-pins-sheet"
+       x-show="pinsOpen"
+       x-cloak
+       @keydown.escape.window="pinsOpen && closePins()">
+    <div class="chat-pins-sheet__backdrop" @click="closePins()"></div>
+    <div class="chat-pins-sheet__panel"
+         role="dialog"
+         aria-modal="true"
+         aria-labelledby="chat-pins-title"
+         @click.stop>
+      <header class="chat-pins-sheet__head">
+        <h2 id="chat-pins-title">Messages épinglés</h2>
+        <button type="button" class="chat-pins-sheet__close" @click="closePins()"
+                aria-label="Fermer">×</button>
+      </header>
+      <div class="chat-pins-sheet__body">
+        <p class="chat-pins-sheet__hint">Visibles par tout le salon.</p>
+        <p class="chat-pins-sheet__empty" x-show="!pinsBusy && !pins.length">
+          Aucun message épinglé. Glissez un message vers la gauche, ou touchez l’épingle.
+        </p>
+        <p class="chat-pins-sheet__empty" x-show="pinsBusy && !pins.length">Chargement…</p>
+        <ul class="chat-pins-sheet__list" x-show="pins.length">
+          <template x-for="pin in pins" :key="pin.id">
+            <li class="chat-pins-sheet__row">
+              <button type="button" class="chat-pins-sheet__jump" @click="openPinned(pin)">
+                <span class="chat-pins-sheet__author" x-text="pin.author_name"></span>
+                <span class="chat-pins-sheet__preview" x-text="pin.body_preview"></span>
+                <span class="chat-pins-sheet__by" x-show="pin.pinned_by_name"
+                      x-text="'Épinglé par ' + pin.pinned_by_name"></span>
+                <span class="chat-pins-sheet__miss" x-show="pinsMissId === pin.id">
+                  Ce message n’est plus dans le fil affiché.
+                </span>
+              </button>
+              <button type="button"
+                      class="chat-pins-sheet__unpin"
+                      @click="togglePin(pin)"
+                      :disabled="busyPin === pin.id"
+                      aria-label="Désépingler"
+                      title="Désépingler">
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M8 4h8l-1 7 3 2v2H6v-2l3-2z"/>
+                  <path d="M12 15v6"/>
+                </svg>
+              </button>
+            </li>
+          </template>
+        </ul>
+      </div>
+    </div>
+  </div>
+</template>
 <template x-teleport="body">
   <div class="chat-att-zoom"
        x-show="attZoom"

@@ -805,7 +805,7 @@
   }
   /* Le wrapper est l’item flex du fil (le slot parent est display:contents).
      fit-content + flex-start : bulle à la largeur du texte, collée à gauche.
-     --mine la pousse à droite. Le hint reste à gauche ; le message translateX. */
+     --mine la pousse à droite. Hint gauche = répondre, hint droit = épingler. */
   .chat-msg-swipe {
     position: relative;
     width: fit-content;
@@ -834,7 +834,12 @@
     pointer-events: none;
     transition: opacity .18s ease, transform .18s ease, background .18s ease, color .18s ease;
   }
-  .chat-msg-swipe.is-armed .chat-msg-swipe__hint {
+  .chat-msg-swipe__hint--pin {
+    left: auto;
+    right: .35rem;
+  }
+  .chat-msg-swipe.is-armed:not(.is-pin-swipe) > .chat-msg-swipe__hint:not(.chat-msg-swipe__hint--pin),
+  .chat-msg-swipe.is-pin-swipe.is-armed > .chat-msg-swipe__hint--pin {
     background: var(--accent);
     color: #fff;
   }
@@ -897,6 +902,21 @@
     line-height: 1.2;
   }
   .chat-msg__meta-info { min-width: 0; flex: 1; }
+  .chat-msg--pinned {
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .chat-msg__pin {
+    display: inline-flex;
+    align-items: center;
+    margin-left: .15rem;
+    color: var(--accent);
+    vertical-align: -1px;
+  }
+  .chat-msg__pin-icon {
+    width: 12px;
+    height: 12px;
+    display: block;
+  }
   /* Rond volontaire : pastille d’auteur, comme dans une messagerie. */
   .chat-avatar {
     flex: 0 0 auto;
@@ -1633,9 +1653,47 @@
   }
   .chat-pending-atts__remove:hover,
   .chat-pending-atts__remove:focus-visible { color: var(--accent); }
-  .chat-send {
+  .chat-pins-btn {
+    position: relative;
     flex-shrink: 0;
     margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: var(--r);
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--accent);
+    cursor: pointer;
+  }
+  .chat-pins-btn.has-pins,
+  .chat-pins-btn.is-open,
+  .chat-pins-btn:focus-visible {
+    border-color: var(--accent);
+    background: rgba(var(--accent-rgb), .1);
+  }
+  .chat-pins-btn__icon { display: block; }
+  .chat-pins-btn__count {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 3px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    font-size: .62rem;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+  }
+  .chat-send {
+    flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2170,9 +2228,6 @@
       overflow-x: auto;
       flex-wrap: nowrap;
     }
-    .chat-send {
-      margin-left: auto;
-    }
   }
   @media (min-width: 960px) {
     .chat-room:not(.chat-room--embedded) {
@@ -2476,6 +2531,153 @@
     }
     .chat-poll-modal--summary .chat-poll-modal__panel {
       max-width: 36rem;
+    }
+  }
+
+  /* Messages épinglés — bottom sheet, centré à partir de 640px */
+  .chat-pins-sheet {
+    position: fixed;
+    inset: 0;
+    z-index: 230;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 0;
+    color: var(--text);
+  }
+  .chat-pins-sheet__backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, .45);
+  }
+  .chat-pins-sheet__panel {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-height: min(78vh, 36rem);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: var(--r) var(--r) 0 0;
+    box-shadow: 0 -8px 32px rgba(0, 0, 0, .18);
+  }
+  .chat-pins-sheet__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: .85rem 1rem .65rem;
+    border-bottom: 1px solid var(--border);
+    flex: 0 0 auto;
+  }
+  .chat-pins-sheet__head h2 {
+    margin: 0;
+    font-family: var(--font-d);
+    font-size: 1.2rem;
+    color: var(--text);
+  }
+  .chat-pins-sheet__close {
+    flex-shrink: 0;
+    min-width: 44px;
+    min-height: 44px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 1.6rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .chat-pins-sheet__close:hover,
+  .chat-pins-sheet__close:focus-visible { color: var(--accent); }
+  .chat-pins-sheet__body {
+    padding: .75rem 1rem calc(.85rem + env(safe-area-inset-bottom));
+    overflow: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+  .chat-pins-sheet__hint,
+  .chat-pins-sheet__empty {
+    margin: 0 0 .7rem;
+    color: var(--muted);
+    font-size: .84rem;
+    line-height: 1.4;
+  }
+  .chat-pins-sheet__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .chat-pins-sheet__row {
+    display: flex;
+    align-items: center;
+    gap: .15rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .chat-pins-sheet__row:last-child { border-bottom: 0; }
+  .chat-pins-sheet__jump {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    padding: .6rem .15rem .6rem 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+  }
+  .chat-pins-sheet__author {
+    display: block;
+    font-weight: 600;
+    font-size: .92rem;
+    color: var(--text);
+  }
+  .chat-pins-sheet__preview {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin-top: .12rem;
+    color: var(--muted);
+    font-size: .84rem;
+    line-height: 1.35;
+  }
+  .chat-pins-sheet__by,
+  .chat-pins-sheet__miss {
+    display: block;
+    margin-top: .2rem;
+    color: var(--muted);
+    font-size: .75rem;
+    line-height: 1.3;
+  }
+  .chat-pins-sheet__miss { color: var(--accent); }
+  .chat-pins-sheet__unpin {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border: 0;
+    border-radius: var(--r);
+    background: rgba(var(--accent-rgb), .1);
+    color: var(--accent);
+    cursor: pointer;
+  }
+  .chat-pins-sheet__unpin:disabled { opacity: .55; }
+  @media (min-width: 640px) {
+    .chat-pins-sheet {
+      align-items: center;
+      padding: 1.25rem;
+    }
+    .chat-pins-sheet__panel {
+      max-width: 28rem;
+      border-radius: var(--r);
+      box-shadow: 0 16px 48px rgba(0, 0, 0, .22);
     }
   }
 

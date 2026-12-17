@@ -10,7 +10,7 @@ from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, F, Prefetch, Q
 from django.http import HttpRequest
 from django.urls import reverse
@@ -20,6 +20,7 @@ from chat.models import (
     ChatAttachment,
     ChatMembership,
     ChatMessage,
+    ChatMessagePin,
     ChatMessageReaction,
     ChatRoom,
 )
@@ -34,6 +35,8 @@ CHAT_HISTORY_LIMIT = 100
 ORCHESTRA_ARCHIVE_AFTER = timedelta(days=30)
 CHAT_ARCHIVE_PAGE = 50
 CHAT_ARCHIVE_AROUND = 25
+# Épingles partagées d’un salon : assez pour les rappels, pas une deuxième archive.
+CHAT_PIN_LIMIT = 30
 
 # Salons pupitre : familles d’instruments (chant associée à tous).
 # Clés = codes OrchestraSection (sauf chant, présente dans tous les salons).
@@ -1292,6 +1295,67 @@ def _author_display_name(message: ChatMessage) -> str:
     return author.get_full_name() or author.username
 
 
+def _person_name(user) -> str:
+    if not user:
+        return ""
+    return (user.get_full_name() or "").strip() or user.username or ""
+
+
+def _pin_body_preview(message: ChatMessage) -> str:
+    if message.is_deleted:
+        return "…"
+    body = " ".join((message.body or "").split())
+    if body:
+        if len(body) > 160:
+            return body[:159].rstrip() + "…"
+        return body
+    if message.kind == ChatMessage.Kind.POLL_LAUNCH:
+        return "Sondage"
+    attachments = list(message.attachments.all())
+    if len(attachments) > 1:
+        return f"{len(attachments)} pièces jointes"
+    if attachments:
+        return "Pièce jointe"
+    return "…"
+
+
+def _pin_card(
+    message: ChatMessage,
+    *,
+    pinned: bool,
+    pinned_at=None,
+    pinned_by_name: str = "",
+) -> dict:
+    return {
+        "id": message.pk,
+        "pinned": bool(pinned),
+        "pinned_at": pinned_at.isoformat() if pinned and pinned_at else None,
+        "pinned_by_name": pinned_by_name if pinned else "",
+        "author_name": _author_display_name(message),
+        "body_preview": _pin_body_preview(message),
+        "created_at": message.created_at.isoformat() if message.created_at else None,
+        "thread_event_id": message.thread_event_id,
+    }
+
+
+def _pin_payload(message: ChatMessage) -> dict:
+    """État d’épingle partagé (même valeur pour tous les lecteurs)."""
+    empty = {"pinned": False, "pinned_at": None, "pinned_by_name": ""}
+    if message.is_deleted:
+        return empty
+    try:
+        pin = message.pin
+    except ChatMessagePin.DoesNotExist:
+        return empty
+    if pin is None:
+        return empty
+    return {
+        "pinned": True,
+        "pinned_at": pin.created_at.isoformat() if pin.created_at else None,
+        "pinned_by_name": _person_name(pin.pinned_by),
+    }
+
+
 def _reply_preview(message: ChatMessage) -> dict | None:
     parent = message.reply_to
     if parent is None:
@@ -1337,6 +1401,8 @@ def chat_messages_related(qs):
         "reply_to",
         "reply_to__author",
         "thread_event",
+        "pin",
+        "pin__pinned_by",
     ).prefetch_related(
         "attachments",
         "reactions",
@@ -1528,6 +1594,7 @@ def serialize_message(message: ChatMessage, viewer=None) -> dict:
     }
     data.update(_replies_meta(message))
     data.update(_reaction_payload(message, viewer))
+    data.update(_pin_payload(message))
     return data
 
 
@@ -2075,6 +2142,88 @@ def broadcast_reaction(room: ChatRoom, message_id: int, likes: int) -> None:
     )
 
 
+def list_room_pins(room: ChatRoom, *, thread_event_id=None) -> list[dict]:
+    """Épingles du salon, la plus récente d’abord. Fil de répé : ce fil seulement."""
+    qs = (
+        ChatMessagePin.objects.filter(
+            room=room,
+            message__deleted_at__isnull=True,
+        )
+        .select_related("message", "message__author", "pinned_by")
+        .prefetch_related("message__attachments")
+        .order_by("-created_at", "-id")
+    )
+    if thread_event_id:
+        try:
+            thread_event_id = int(thread_event_id)
+        except (TypeError, ValueError):
+            thread_event_id = None
+    if thread_event_id:
+        qs = qs.filter(message__thread_event_id=thread_event_id)
+    return [_pin_card_from_pin(pin) for pin in qs[:CHAT_PIN_LIMIT]]
+
+
+def _pin_card_from_pin(pin: ChatMessagePin) -> dict:
+    return _pin_card(
+        pin.message,
+        pinned=True,
+        pinned_at=pin.created_at,
+        pinned_by_name=_person_name(pin.pinned_by),
+    )
+
+
+@transaction.atomic
+def toggle_pin(*, message: ChatMessage, user) -> dict:
+    """Épingle ou retire l’épingle. Visible par tout le salon."""
+    if message.is_deleted:
+        raise ValueError("Message supprimé.")
+    existing = (
+        ChatMessagePin.objects.select_for_update()
+        .filter(message=message)
+        .select_related("pinned_by")
+        .first()
+    )
+    if existing:
+        existing.delete()
+        card = _pin_card(message, pinned=False)
+    else:
+        n = ChatMessagePin.objects.filter(
+            room_id=message.room_id,
+            message__deleted_at__isnull=True,
+        ).count()
+        if n >= CHAT_PIN_LIMIT:
+            raise ValueError(
+                f"Limite de {CHAT_PIN_LIMIT} messages épinglés. "
+                "Retirez-en un pour en épingler un autre."
+            )
+        try:
+            pin = ChatMessagePin.objects.create(
+                message=message,
+                room_id=message.room_id,
+                pinned_by=user,
+            )
+        except IntegrityError:
+            pin = ChatMessagePin.objects.select_related("pinned_by").get(message=message)
+        card = _pin_card(
+            message,
+            pinned=True,
+            pinned_at=pin.created_at,
+            pinned_by_name=_person_name(pin.pinned_by or user),
+        )
+    broadcast_pin(message.room, card)
+    return card
+
+
+def broadcast_pin(room: ChatRoom, pin: dict) -> None:
+    layer = get_channel_layer()
+    if layer is None:
+        return
+    async_to_sync(layer.group_send)(
+        room.channel_group,
+        {"type": "chat.pin", "pin": pin},
+    )
+
+
 def _reject_oversized_chat_file(f, max_bytes: int) -> None:
     if getattr(f, "size", 0) <= max_bytes:
         return
@@ -2229,6 +2378,8 @@ def post_message(
             "reply_to",
             "reply_to__author",
             "thread_event",
+            "pin",
+            "pin__pinned_by",
         )
         .prefetch_related("attachments", "reactions", "reply_to__attachments")
         .get(pk=message.pk)
@@ -2312,7 +2463,12 @@ def edit_message(
 
     message = (
         ChatMessage.objects.select_related(
-            "author", "related_proposal", "reply_to", "reply_to__author"
+            "author",
+            "related_proposal",
+            "reply_to",
+            "reply_to__author",
+            "pin",
+            "pin__pinned_by",
         )
         .prefetch_related("attachments", "reactions", "reply_to__attachments")
         .get(pk=message.pk)
@@ -2343,11 +2499,17 @@ def delete_message(*, message: ChatMessage, actor) -> ChatMessage:
 
     message.deleted_at = timezone.now()
     message.save(update_fields=["deleted_at"])
+    ChatMessagePin.objects.filter(message_id=message.pk).delete()
     _index_message_tags(message)
 
     message = (
         ChatMessage.objects.select_related(
-            "author", "related_proposal", "reply_to", "reply_to__author"
+            "author",
+            "related_proposal",
+            "reply_to",
+            "reply_to__author",
+            "pin",
+            "pin__pinned_by",
         )
         .prefetch_related("attachments", "reactions", "reply_to__attachments")
         .get(pk=message.pk)
@@ -2713,6 +2875,15 @@ def build_room_embed_context(
     api_members_url = (
         reverse("chat:api_members", kwargs={"room_id": room.pk}) + "?v=4"
     )
+    if threads_mode:
+        pins_data: list[dict] = []
+    else:
+        pins_data = list_room_pins(
+            room,
+            thread_event_id=(
+                active_thread_event.pk if active_thread_event is not None else None
+            ),
+        )
     messages_data = [serialize_message(m, viewer=user) for m in history]
     mention_members = serialize_mention_members(room_mention_members(room))
     read_cursors = room_read_cursors(room)
@@ -2741,6 +2912,10 @@ def build_room_embed_context(
         "room_polls": room_polls,
         "room_polls_script_id": f"chat-room-polls-{room.pk}",
         "api_react_url": api_react_url,
+        "api_pin_url": reverse("chat:api_pin", kwargs={"room_id": room.pk}),
+        "api_pins_url": reverse("chat:api_pins", kwargs={"room_id": room.pk}),
+        "pins_data": pins_data,
+        "pins_script_id": f"chat-pins-{room.pk}",
         "api_edit_url": api_edit_url,
         "api_delete_url": api_delete_url,
         "api_rename_url": api_rename_url,

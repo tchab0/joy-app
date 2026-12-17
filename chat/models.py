@@ -367,6 +367,49 @@ class ChatMessageReaction(models.Model):
         return f"{self.user_id} {self.value} on #{self.message_id}"
 
 
+class ChatMessagePin(models.Model):
+    """
+    Message épinglé pour tout le salon.
+    Une seule épingle par message ; la liste est partagée par les membres.
+    """
+
+    message = models.OneToOneField(
+        ChatMessage,
+        on_delete=models.CASCADE,
+        related_name="pin",
+        verbose_name="Message",
+    )
+    room = models.ForeignKey(
+        ChatRoom,
+        on_delete=models.CASCADE,
+        related_name="pins",
+        verbose_name="Salon",
+    )
+    pinned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="chat_pins",
+        verbose_name="Épinglé par",
+    )
+    created_at = models.DateTimeField("Épinglé le", auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name = "message épinglé"
+        verbose_name_plural = "messages épinglés"
+        indexes = [
+            models.Index(
+                fields=["room", "created_at"],
+                name="chat_pin_room_created_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"pin #{self.message_id} in room #{self.room_id}"
+
+
 def thematic_document_upload_to(instance: "ThematicDocument", filename: str) -> str:
     ext = Path(filename or "").suffix.lower()[:16]
     if ext not in {
