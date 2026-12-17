@@ -53,6 +53,10 @@ def piece_audio_upload_to(instance: "Piece", filename: str) -> str:
     return f"repertoire/audio/{timezone.now():%Y/%m}/{uuid.uuid4().hex}{ext}"
 
 
+def piece_score_upload_to(instance: "Piece", filename: str) -> str:
+    return f"repertoire/scores/{timezone.now():%Y/%m}/{uuid.uuid4().hex}.pdf"
+
+
 class Piece(models.Model):
     title = models.CharField("Titre", max_length=200)
     slug = models.SlugField("Slug", max_length=220, unique=True)
@@ -97,6 +101,20 @@ class Piece(models.Model):
         upload_to=piece_audio_upload_to,
         blank=True,
         help_text="Version propre du morceau (mp3, m4a, wav, ogg…).",
+    )
+    multipart_pdf = models.FileField(
+        "PDF multi-parties",
+        upload_to=piece_score_upload_to,
+        blank=True,
+        help_text=(
+            "Facultatif. Conducteur ou pack complet : "
+            "la découpe et l’attribution des postes se font à l’étape suivante."
+        ),
+    )
+    multipart_pdf_name = models.CharField(
+        "Nom du PDF multi-parties",
+        max_length=255,
+        blank=True,
     )
     created_at = models.DateTimeField("Créé le", auto_now_add=True)
     updated_at = models.DateTimeField("Modifié le", auto_now=True)

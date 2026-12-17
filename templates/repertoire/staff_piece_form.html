@@ -9,10 +9,12 @@
 {% endblock %}
 
 {% block content %}
+{% if piece %}
 {{ solo_pool|json_script:"solo-pool-data" }}
 {{ solo_selected|json_script:"solo-selected-data" }}
+{% endif %}
 
-<div class="pl pl--wide">
+<div class="pl{% if piece %} pl--wide{% endif %}">
   {% include "planning/_module_nav.html" with active="atelier" %}
   {% url 'repertoire:staff_list' as back_href %}
   {% if piece %}
@@ -26,33 +28,91 @@
       {% include "repertoire/_back.html" with href=back_href staff=True aria="Retour à l’atelier" %}
       <div class="rep-titleline__main">
         <h1>{% if piece %}{{ piece.title }}{% else %}Nouveau morceau{% endif %}</h1>
+        {% if piece %}
         {% page_lead "repertoire.staff_piece_form" class="page-lead--in-head" %}
           Glissez musiciens / postes vers l’ordre des solos.
         {% endpage_lead %}
+        {% else %}
+        {% page_lead "repertoire.staff_piece_create" class="page-lead--in-head" %}
+          Le titre suffit. Ajoutez le PDF multi-parties s’il y en a un : le reste se renseigne ensuite.
+        {% endpage_lead %}
+        {% endif %}
       </div>
     </div>
   </header>
 
+  {% if not piece %}
+  <form method="post" enctype="multipart/form-data" class="rep-create">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+    <p class="rep-muted" style="color:var(--accent)">{{ form.non_field_errors|striptags }}</p>
+    {% endif %}
+    <div class="rep-create__row">
+      <div class="rep-create__title">
+        <label for="{{ form.title.id_for_label }}">{{ form.title.label }}</label>
+        {{ form.title }}
+        {% if form.title.errors %}<p class="rep-muted" style="color:var(--accent)">{{ form.title.errors|striptags }}</p>{% endif %}
+      </div>
+      <button type="submit" class="pl-btn pl-btn--primary rep-create__save">Enregistrer</button>
+    </div>
+    <div class="rep-create__pdf">
+      <label for="{{ form.multipart_pdf.id_for_label }}">{{ form.multipart_pdf.label }}</label>
+      {{ form.multipart_pdf }}
+      {% if form.multipart_pdf.errors %}<p class="rep-muted" style="color:var(--accent)">{{ form.multipart_pdf.errors|striptags }}</p>{% endif %}
+      {% if form.multipart_pdf.help_text %}<p class="rep-muted">{{ form.multipart_pdf.help_text }}</p>{% endif %}
+    </div>
+  </form>
+  {% else %}
+
+  {% if piece.multipart_pdf %}
+  <section class="rep-block" aria-labelledby="rep-multipart-title">
+    <h2 id="rep-multipart-title">PDF multi-parties</h2>
+    {% if piece.multipart_pdf_name %}
+    <p class="rep-muted" style="margin-bottom:.65rem">{{ piece.multipart_pdf_name }}</p>
+    {% endif %}
+    <p style="margin-bottom:.75rem">Découpez le pack et attribuez chaque plage de pages au poste concerné.</p>
+    <p class="rep-form-actions" style="margin-top:0">
+      <a class="pl-btn pl-btn--primary" href="{% url 'repertoire:staff_piece_decoupe' piece.slug %}">Découper et attribuer les postes</a>
+    </p>
+  </section>
+  {% endif %}
+
   <form method="post" enctype="multipart/form-data" class="rep-setlist-form" x-data="soloBuilder()">
     {% csrf_token %}
-    <div class="rep-form-stack rep-form-stack--wide" style="margin-bottom:0">
-      {% for field in form %}
-      {% if field.name != "chorus_order" %}
-      <div>
-        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-        {{ field }}
-        {% if field.errors %}<p class="rep-muted" style="color:var(--accent)">{{ field.errors|striptags }}</p>{% endif %}
-        {% if field.help_text %}<p class="rep-muted">{{ field.help_text }}</p>{% endif %}
-        {% if field.name == "audio_recording" and piece.audio_recording %}
-        <p class="rep-muted" style="margin-top:.35rem">
+    {% if form.non_field_errors %}
+    <p class="rep-muted" style="color:var(--accent)">{{ form.non_field_errors|striptags }}</p>
+    {% endif %}
+
+    <section class="rep-block">
+      <h2>Fiche</h2>
+      <div class="rep-form-stack" style="margin-top:.75rem">
+        {% include "repertoire/_form_field.html" with field=form.title %}
+        {% include "repertoire/_form_field.html" with field=form.is_published %}
+        {% include "repertoire/_form_field.html" with field=form.remarks %}
+      </div>
+    </section>
+
+    <section class="rep-block">
+      <h2>Liens YouTube</h2>
+      <div class="rep-form-stack" style="margin-top:.75rem">
+        {% include "repertoire/_form_field.html" with field=form.youtube_url_1 %}
+        {% include "repertoire/_form_field.html" with field=form.youtube_url_2 %}
+        {% include "repertoire/_form_field.html" with field=form.youtube_url_3 %}
+      </div>
+    </section>
+
+    <section class="rep-block">
+      <h2>Enregistrement audio</h2>
+      <div class="rep-form-stack" style="margin-top:.75rem">
+        {% include "repertoire/_form_field.html" with field=form.audio_recording %}
+        {% if piece.audio_recording %}
+        <p class="rep-muted">
           Fichier actuel :
           <a href="{% url 'repertoire:piece_audio' piece.slug %}" style="color:var(--accent)" target="_blank" rel="noopener">écouter</a>
         </p>
         {% endif %}
       </div>
-      {% endif %}
-      {% endfor %}
-    </div>
+    </section>
 
     <div class="rep-builder" aria-label="Ordre des solos">
       <section class="rep-builder__pane" aria-labelledby="rep-solo-pool-title">
@@ -142,7 +202,6 @@
     </div>
   </form>
 
-  {% if piece %}
   <section class="pl-section" style="margin-top:2rem">
     <h2>Partitions existantes</h2>
     {% with missing=piece.missing_big_band_labels %}
@@ -193,7 +252,10 @@
   </section>
 
   <section class="rep-block">
-    <h3>Images JPG/PNG → PDF</h3>
+    <h3>Images → PDF</h3>
+    <p class="rep-muted" style="margin-bottom:.75rem">
+      JPG ou PNG, dans l’ordre des pages. Elles sont fusionnées en un PDF attribué au poste choisi.
+    </p>
     <form method="post" action="{% url 'repertoire:staff_part_images' piece.slug %}" enctype="multipart/form-data" class="rep-form-stack">
       {% csrf_token %}
       <div>
@@ -208,6 +270,7 @@
     </form>
   </section>
 
+  {% if not piece.multipart_pdf %}
   <section class="rep-block">
     <h3>Découper un PDF multi-parties</h3>
     <p class="rep-muted" style="margin-bottom:.75rem">
@@ -218,8 +281,10 @@
     </p>
   </section>
   {% endif %}
+  {% endif %}
 </div>
 
+{% if piece %}
 <script>
 (function () {
   function readJson(id, fallback) {
@@ -359,4 +424,5 @@
   };
 })();
 </script>
+{% endif %}
 {% endblock %}

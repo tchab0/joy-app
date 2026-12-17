@@ -34,10 +34,12 @@ from repertoire.booklet import (
     prepare_setlist_booklet,
 )
 from repertoire.chorus import solo_builder_context
+from repertoire import split_store
 from repertoire.forms import (
     ImagesToPartForm,
     PartUploadForm,
     PdfSplitForm,
+    PieceCreateForm,
     PieceForm,
     SetlistDuplicateForm,
     SetlistForm,
@@ -554,32 +556,40 @@ class StaffPieceListView(PlanningStaffRequiredMixin, ListView):
         return ctx
 
 
+def _uploaded_pdf_label(uploaded) -> str:
+    name = Path(getattr(uploaded, "name", "") or "source.pdf").name
+    name = name.replace("\x00", "").strip()[:255]
+    return name or "source.pdf"
+
+
 class StaffPieceCreateView(PlanningStaffRequiredMixin, FormView):
+    """Étape 1 : titre + PDF multi-parties facultatif. Le reste est sur la fiche."""
+
     template_name = "repertoire/staff_piece_form.html"
-    form_class = PieceForm
+    form_class = PieceCreateForm
 
     def form_valid(self, form):
-        piece = form.save(commit=False)
-        if form.cleaned_data.get("chorus_order"):
-            piece.chorus_order_updated_at = timezone.now()
-        piece.save()
+        uploaded = form.cleaned_data.get("multipart_pdf")
+        source = None
+        if uploaded:
+            label = _uploaded_pdf_label(uploaded)
+            try:
+                source = split_store.create_from_upload(uploaded, source_name=label)
+                uploaded.seek(0)
+            except ValueError as exc:
+                form.add_error("multipart_pdf", str(exc))
+                return self.form_invalid(form)
+            form.instance.multipart_pdf_name = label
+        piece = form.save()
+        if source is not None:
+            split_store.save_to_session(self.request.session, piece.pk, source)
         messages.success(self.request, f"Morceau « {piece.title} » créé.")
         return redirect("repertoire:staff_piece_edit", slug=piece.slug)
-
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        if self.request.method in ("POST", "PUT"):
-            kwargs["files"] = self.request.FILES
-        return kwargs
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["piece"] = None
         ctx["is_planning_staff"] = True
-        chorus = ""
-        if self.request.method in ("POST", "PUT"):
-            chorus = self.request.POST.get("chorus_order", "")
-        ctx.update(solo_builder_context(chorus))
         return ctx
 
 

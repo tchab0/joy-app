@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from django.db import transaction
 from django.http import FileResponse, Http404, HttpRequest, HttpResponse, JsonResponse
@@ -70,6 +71,30 @@ def validate_split_ranges(
     return cleaned, None
 
 
+def _source_for_piece(request, piece):
+    """PDF de session, ou le pack multi-parties enregistré sur le morceau."""
+    source = split_store.load_from_session(request.session, piece.pk)
+    if source is not None:
+        return source
+    field = getattr(piece, "multipart_pdf", None)
+    if not field:
+        return None
+    try:
+        path = Path(field.path)
+    except (ValueError, OSError):
+        return None
+    if not path.is_file():
+        return None
+    try:
+        source = split_store.create_from_server_file(
+            path, source_name=(piece.multipart_pdf_name or "").strip()
+        )
+    except ValueError:
+        return None
+    split_store.save_to_session(request.session, piece.pk, source)
+    return source
+
+
 class StaffPieceDecoupeView(PlanningStaffRequiredMixin, View):
     template_name = "repertoire/staff_piece_split.html"
 
@@ -77,7 +102,7 @@ class StaffPieceDecoupeView(PlanningStaffRequiredMixin, View):
         from django.template.response import TemplateResponse
 
         piece = get_object_or_404(Piece.objects.prefetch_related("parts"), slug=slug)
-        source = split_store.load_from_session(request.session, piece.pk)
+        source = _source_for_piece(request, piece)
         existing = sorted(piece.parts.values_list("poste", flat=True))
         postes = [{"value": v, "label": lab} for v, lab in PartPoste.choices]
         server_files = [

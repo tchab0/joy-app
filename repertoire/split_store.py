@@ -315,7 +315,7 @@ def create_from_upload(file_obj, *, source_name: str = "") -> SplitSource:
     return _finalize_source(pdf_path, name)
 
 
-def create_from_server_file(path: Path) -> SplitSource:
+def create_from_server_file(path: Path, *, source_name: str = "") -> SplitSource:
     """Copie un PDF serveur autorisé dans le store de session."""
     resolved = path.resolve()
     try:
@@ -334,7 +334,7 @@ def create_from_server_file(path: Path) -> SplitSource:
     (dest_dir / "thumbs").mkdir(exist_ok=True)
     pdf_path = dest_dir / "source.pdf"
     shutil.copy2(resolved, pdf_path)
-    name = resolved.name
+    name = (source_name or resolved.name).strip() or resolved.name
     if not name.lower().endswith(".pdf"):
         name = f"{name}.pdf"
     return _finalize_source(pdf_path, name)

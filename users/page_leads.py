@@ -22,6 +22,7 @@ PAGE_LEAD_LABELS: dict[str, str] = {
     "planning.admin_musicians": "Staff — musiciens",
     "repertoire.pieces": "Répertoire — partitions",
     "repertoire.staff_pieces": "Staff — morceaux",
+    "repertoire.staff_piece_create": "Staff — nouveau morceau",
     "repertoire.staff_piece_form": "Staff — éditer un morceau",
     "repertoire.staff_piece_split": "Staff — découper un PDF",
     "repertoire.staff_setlists": "Staff — setlists",

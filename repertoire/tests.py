@@ -637,6 +637,108 @@ class SoloBuilderStaffTests(TestCase):
         self.assertNotContains(r, "Solos attribués")
 
 
+def _one_page_pdf(name: str = "pack.pdf") -> SimpleUploadedFile:
+    with tempfile.TemporaryDirectory() as tmp:
+        img = Path(tmp) / "page.png"
+        img.write_bytes(_tiny_png_bytes())
+        data = images_to_pdf_bytes([img])
+    return SimpleUploadedFile(name, data, content_type="application/pdf")
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class StaffPieceCreateFlowTests(TestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user(
+            username="create-staff", password="x", is_staff=True
+        )
+        self.client.login(username="create-staff", password="x")
+        self.url = reverse("repertoire:staff_piece_create")
+
+    def test_create_page_is_title_then_pdf(self):
+        r = self.client.get(self.url)
+        self.assertEqual(r.status_code, 200)
+        html = r.content.decode()
+        title_row = html.index('class="rep-create__row"')
+        save = html.index('class="pl-btn pl-btn--primary rep-create__save"')
+        pdf = html.index('class="rep-create__pdf"')
+        self.assertLess(title_row, save)
+        self.assertLess(save, pdf)
+        self.assertIn("Enregistrer", html[title_row:pdf])
+        self.assertIn("PDF multi-parties", html[pdf : pdf + 800])
+        self.assertNotIn("Ordre des solos", html)
+        self.assertNotIn("youtube_url", html)
+        self.assertNotIn("soloBuilder", html)
+        self.assertNotIn("id_images", html)
+
+    def test_create_without_pdf_opens_the_rest(self):
+        r = self.client.post(self.url, {"title": "Take One"})
+        self.assertEqual(r.status_code, 302)
+        piece = Piece.objects.get(title="Take One")
+        self.assertFalse(piece.multipart_pdf)
+        edit = self.client.get(r["Location"])
+        self.assertEqual(edit.status_code, 200)
+        self.assertContains(edit, "Liens YouTube")
+        self.assertContains(edit, "Enregistrement audio")
+        self.assertContains(edit, "Ordre des solos")
+        self.assertContains(edit, "Upload PDF (1 poste)")
+        self.assertContains(edit, "Images → PDF")
+        self.assertContains(edit, "attribué au poste choisi")
+        self.assertContains(edit, "Ouvrir la découpe")
+        self.assertNotContains(edit, "Découper et attribuer les postes")
+
+    def test_create_with_pdf_offers_decoupe(self):
+        r = self.client.post(
+            self.url,
+            {"title": "Pack Tune", "multipart_pdf": _one_page_pdf("conducteur.pdf")},
+        )
+        self.assertEqual(r.status_code, 302)
+        piece = Piece.objects.get(title="Pack Tune")
+        self.assertTrue(piece.multipart_pdf)
+        self.assertEqual(piece.multipart_pdf_name, "conducteur.pdf")
+        edit = self.client.get(reverse("repertoire:staff_piece_edit", args=[piece.slug]))
+        self.assertContains(edit, "Découper et attribuer les postes")
+        self.assertContains(edit, "conducteur.pdf")
+        self.assertContains(
+            edit, reverse("repertoire:staff_piece_decoupe", args=[piece.slug])
+        )
+        self.assertNotContains(edit, "Ouvrir la découpe")
+        self.assertContains(edit, "Liens YouTube")
+        self.assertContains(edit, "Ordre des solos")
+
+        cut = self.client.get(
+            reverse("repertoire:staff_piece_decoupe", args=[piece.slug])
+        )
+        self.assertEqual(cut.status_code, 200)
+        self.assertEqual(cut.context["page_count"], 1)
+        self.assertEqual(cut.context["source_name"], "conducteur.pdf")
+
+        session = self.client.session
+        for key in list(session.keys()):
+            if str(key).startswith("repertoire_split_"):
+                del session[key]
+        session.save()
+        reloaded = self.client.get(
+            reverse("repertoire:staff_piece_decoupe", args=[piece.slug])
+        )
+        self.assertEqual(reloaded.context["page_count"], 1)
+        self.assertEqual(reloaded.context["source_name"], "conducteur.pdf")
+
+    def test_rejects_non_pdf_without_creating(self):
+        bad = SimpleUploadedFile("notes.txt", b"hello", content_type="text/plain")
+        r = self.client.post(self.url, {"title": "Nope", "multipart_pdf": bad})
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(Piece.objects.filter(title="Nope").exists())
+        self.assertContains(r, "PDF")
+
+    def test_rejects_unreadable_pdf_without_creating(self):
+        bad = SimpleUploadedFile(
+            "broken.pdf", b"%PDF-1.4\nnot-a-real-pdf", content_type="application/pdf"
+        )
+        r = self.client.post(self.url, {"title": "Broken", "multipart_pdf": bad})
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(Piece.objects.filter(title="Broken").exists())
+
+
 @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
 class PdfDecoupeEditorTests(TestCase):
     def setUp(self):

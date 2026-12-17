@@ -22,6 +22,10 @@ class PieceAdmin(admin.ModelAdmin):
             "Écoute",
             {"fields": ("youtube_url_1", "youtube_url_2", "youtube_url_3", "audio_recording")},
         ),
+        (
+            "PDF multi-parties",
+            {"fields": ("multipart_pdf", "multipart_pdf_name")},
+        ),
     )
     readonly_fields = ("chorus_order_updated_at",)
 

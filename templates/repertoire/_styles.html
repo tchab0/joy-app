@@ -246,6 +246,32 @@
   .rep-salon-icon__sep { opacity: .55; margin: 0 1px; }
   .rep-salon-icon__total { color: var(--muted); }
   .rep-salon-icon--unread .rep-salon-icon__total { color: var(--text); }
+  /* Nouveau morceau : Enregistrer à droite du titre, PDF juste dessous. */
+  .rep-create__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: .5rem .75rem;
+    max-width: 40rem;
+  }
+  .rep-create__title { flex: 1 1 12rem; min-width: 0; }
+  .rep-create__title label,
+  .rep-create__pdf label {
+    display: block;
+    font-size: .8rem;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: .25rem;
+  }
+  .rep-create__save {
+    flex: 0 0 auto;
+    margin-left: auto;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .rep-create__pdf { margin-top: .85rem; max-width: 40rem; }
+
   .rep-form-stack { display: flex; flex-direction: column; gap: .75rem; max-width: 36rem; }
   .rep-form-stack label {
     display: block; font-size: .8rem; font-weight: 600; color: var(--muted);

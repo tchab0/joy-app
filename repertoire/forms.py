@@ -54,6 +54,46 @@ def _validate_youtube_url(value: str) -> str:
     return value
 
 
+_PDF_MAX_BYTES = 80 * 1024 * 1024
+
+
+def _validate_pdf_upload(uploaded):
+    if not uploaded:
+        return uploaded
+    name = (getattr(uploaded, "name", "") or "").lower()
+    ctype = (getattr(uploaded, "content_type", "") or "").lower()
+    if not (name.endswith(".pdf") or ctype == "application/pdf"):
+        raise forms.ValidationError("Le fichier doit être un PDF.")
+    size = getattr(uploaded, "size", None)
+    if size is not None and size > _PDF_MAX_BYTES:
+        raise forms.ValidationError("PDF trop volumineux (max 80 Mo).")
+    return uploaded
+
+
+class PieceCreateForm(forms.ModelForm):
+    """Première étape : titre, et éventuellement le PDF multi-parties."""
+
+    class Meta:
+        model = Piece
+        fields = ("title", "multipart_pdf")
+        widgets = {
+            "title": forms.TextInput(
+                attrs={
+                    "class": "pl-input",
+                    "autofocus": True,
+                    "autocomplete": "off",
+                    "placeholder": "Titre du morceau",
+                }
+            ),
+            "multipart_pdf": forms.FileInput(
+                attrs={"class": "pl-input", "accept": "application/pdf,.pdf"}
+            ),
+        }
+
+    def clean_multipart_pdf(self):
+        return _validate_pdf_upload(self.cleaned_data.get("multipart_pdf"))
+
+
 class PieceForm(forms.ModelForm):
     class Meta:
         model = Piece
@@ -141,12 +181,7 @@ class PartUploadForm(forms.Form):
     )
 
     def clean_file(self):
-        f = self.cleaned_data["file"]
-        name = (getattr(f, "name", "") or "").lower()
-        ctype = (getattr(f, "content_type", "") or "").lower()
-        if not (name.endswith(".pdf") or ctype == "application/pdf"):
-            raise forms.ValidationError("Le fichier doit être un PDF.")
-        return f
+        return _validate_pdf_upload(self.cleaned_data["file"])
 
 
 class ImagesToPartForm(forms.Form):
